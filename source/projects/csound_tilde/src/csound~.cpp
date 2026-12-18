@@ -24,28 +24,20 @@
 #include "csound~.h"
 #include "channel.h"
 #include "csound.h"
+#include "csound_misc.h"
 #include "CsoundObject.h"
 #include "CsoundTable.h"
-#include "memory.h"
 #include "midi.h"
 #include "sequencer.h"
 #include "util.h"
 
-// a macro to mark exported symbols in the code without requiring an external file to define them
-#ifdef WIN_VERSION
-	// note that this the required syntax on windows regardless of whether the compiler is msvc or gcc
-	#define T_EXPORT __declspec(dllexport)
-#else // MAC_VERSION
-	// the mac uses the standard gcc syntax, you should also set the -fvisibility=hidden flag to hide the non-marked symbols
-	#define T_EXPORT __attribute__((visibility("default")))
-#endif
+#define CSOUND_TILDE_VERSION "2.0.0"
 
 t_class *csound_class;
-int MaxChannelStringLength = 64; // Should init to something (probable limit is 256).
 
 using namespace dvx;
 
-int T_EXPORT main(void)
+void ext_main(void *r)
 {
 	t_class *c;
 
@@ -57,16 +49,18 @@ int T_EXPORT main(void)
 	class_addmethod(c, (method)csound_csound,       "csound", A_GIMME, 0);
 	class_addmethod(c, (method)csound_control,      "control", A_GIMME, 0);
 	class_addmethod(c, (method)csound_dblclick,     "dblclick", A_CANT, 0);
-	class_addmethod(c, (method)csound_dsp,          "dsp", A_CANT, 0);
-   	class_addmethod(c, (method)csound_dsp64,        "dsp64", A_CANT, 0);
+	class_addmethod(c, (method)csound_dsp64,        "dsp64", A_CANT, 0);
 	class_addmethod(c, (method)csound_event,        "e", A_GIMME, 0);
 	class_addmethod(c, (method)csound_event,        "event", A_GIMME, 0);
+	class_addmethod(c, (method)csound_evalcode,     "evalcode", A_GIMME, 0);
+	class_addmethod(c, (method)csound_csd,          "csd", A_GIMME, 0);
 	class_addmethod(c, (method)csound_float,        "float", A_FLOAT, 0);
 	class_addmethod(c, (method)csound_int,          "int", A_LONG, 0);
 	class_addmethod(c, (method)csound_loadsamp,     "loadsamp", A_GIMME, 0);
 	class_addmethod(c, (method)csound_midi,         "m", A_GIMME, 0);
 	class_addmethod(c, (method)csound_midi,         "midi", A_GIMME, 0);
 	class_addmethod(c, (method)csound_open,         "open", 0);
+	class_addmethod(c, (method)csound_orc,          "orc", A_GIMME, 0);
 	class_addmethod(c, (method)csound_parse,        "parse", A_GIMME, 0);
 	class_addmethod(c, (method)csound_path,         "path", A_SYM, 0);
 	class_addmethod(c, (method)csound_playstart,    "playstart", 0);
@@ -81,6 +75,7 @@ int T_EXPORT main(void)
 	class_addmethod(c, (method)csound_rewind,       "rewind", 0);
 	class_addmethod(c, (method)csound_rsidx,        "rsidx", A_GIMME, 0);
 	class_addmethod(c, (method)csound_run,          "run", A_GIMME, 0);
+	class_addmethod(c, (method)csound_score,        "score", A_GIMME, 0);
 	class_addmethod(c, (method)csound_sfdir,        "sfdir", A_SYM, 0);
 	class_addmethod(c, (method)csound_start,        "start", 0);
 	class_addmethod(c, (method)csound_stop,         "stop", 0);
@@ -166,9 +161,8 @@ int T_EXPORT main(void)
 	class_register(CLASS_BOX, c);
 	csound_class = c;
 
-	csoundInitialize(NULL);
-
-	return 0;
+	// Max owns signals and process exit.
+	csoundInitialize(CSOUNDINIT_NO_SIGNAL_HANDLER | CSOUNDINIT_NO_ATEXIT);
 }
 
 void csound_assist(t_csound *x, void *b, long msg, long arg, char *s)
@@ -249,155 +243,47 @@ t_max_err csound_scale_set(t_csound *x, void *attr, long ac, t_atom *av)
 	return MAX_ERR_NONE;
 }
 
-t_int *csound_perform(t_int *w)
+void csound_perform64(t_csound *x, t_object *dsp64, double **ins, long numins, double **outs,
+	long numouts, long sampleframes, long flags, void *userparam)
 {
-	t_csound *x = (t_csound *)(w[1]);
-	int i, chan, vectorSize = x->vectorSize;
-	CsoundObject *cso = x->cso;
-
-	for(i=0; i<x->numInSignals; i++) x->in[i] = (float *)(w[i+2]);
-	for(i=0; i<x->numOutSignals; i++)
-	{
-		x->out[i] = (float *)(w[i+2+x->numInSignals]);
-		memset(x->out[i], 0, sizeof(t_float) * x->vectorSize);
-	}
-
-	if(x->l_obj.z_disabled)
-		return (w+1+x->numPerformArgs);
-
-	if(x->bypass)
-	{
-		// Copy audio input to output.
-		chan = (x->numInSignals < x->numOutSignals ? x->numInSignals : x->numOutSignals);
-		for(i=0; i<chan; i++) memcpy(x->out[i], x->in[i], sizeof(float) * vectorSize);
-
-		// Since we're bypassing the Csound performance, return early.
-		// Must return w + 1 + the # of args to perform method (see csound_dsp()).
-		return (w+1+x->numPerformArgs);
-	}
-
-	cso->Perform();
-
-	if(x->outputOverdrive && x->output)
-	{
-		cso->m_oChanGroup.ProcessDirtyChannels(ChannelGroup::AUDIO_THREAD);
-		cso->m_oChanGroup.SendDirtyChannels(x->message_outlet, ChannelGroup::AUDIO_THREAD);
-	}
-
-	// Must return w + 1 + the # of args to perform method (see csound_dsp()).
-	return (w+1+x->numPerformArgs);
-}
-
-
-void csound_perform64(t_object *_x, t_object *dsp64, double **ins,
-                           long numins, double **outs, long numouts, long sampleframes, long flags, void *
-                           userparam) {
-
-	t_csound *x = (t_csound *)_x;
-	int i, chan, vectorSize = x->vectorSize;
-	CsoundObject *cso = x->cso;
-	x->in64 = ins, x->out64 = outs;
-
-//	for(i=0; i<x->numInSignals; i++) x->in[i] = (float *)(w[i+2]);
-	for(i=0; i < numouts; i++)
-	{
-		memset(outs[i], 0, sizeof(t_double) * sampleframes);
-	}
+	for(long i = 0; i < numouts; i++)
+		memset(outs[i], 0, sizeof(double) * sampleframes);
 
 	if(x->l_obj.z_disabled) return;
 
 	if(x->bypass)
 	{
-		// Copy audio input to output.
-		chan = (x->numInSignals < x->numOutSignals ? x->numInSignals : x->numOutSignals);
-		for(i=0; i<chan; i++) memcpy(x->out64[i], x->in64[i], sizeof(double) * vectorSize);
-
-		// Since we're bypassing the Csound performance, return early.
-		// Must return w + 1 + the # of args to perform method (see csound_dsp()).
-//		return (w+1+x->numPerformArgs);
+		const long chans = numins < numouts ? numins : numouts;
+		for(long i = 0; i < chans; i++) memcpy(outs[i], ins[i], sizeof(double) * sampleframes);
+		return;
 	}
 
-	cso->Perform64();
+	x->cso->Perform64(ins, numins, outs, numouts, sampleframes);
 
 	if(x->outputOverdrive && x->output)
 	{
-		cso->m_oChanGroup.ProcessDirtyChannels(ChannelGroup::AUDIO_THREAD);
-		cso->m_oChanGroup.SendDirtyChannels(x->message_outlet, ChannelGroup::AUDIO_THREAD);
+		x->cso->m_oChanGroup.ProcessDirtyChannels(ChannelGroup::AUDIO_THREAD);
+		x->cso->m_oChanGroup.SendDirtyChannels(x->message_outlet, ChannelGroup::AUDIO_THREAD);
 	}
-
-	// Must return w + 1 + the # of args to perform method (see csound_dsp()).
-//	return (w+1+x->numPerformArgs);
-}
-
-
-void csound_dsp(t_csound *x, t_signal **sp, short *count)
-{
-	CsoundObject *cso = x->cso;
-	int i=0, totalVectors=0;
-	void **perform_args;
-
-	totalVectors = x->numInSignals + x->numOutSignals;
-	x->numPerformArgs = totalVectors + 1;
-
-	perform_args = (void **) MemoryNew(sizeof(void*) * (totalVectors + 1));
-	perform_args[0] = (void *) x;  // first argument is a pointer to the t_csound struct
-	for(i=1; i<=totalVectors; i++) perform_args[i] = (void*) sp[i-1]->s_vec;
-
-	x->sr = sp[0]->s_sr;  // store current sampling rate
-	x->vectorSize = sp[0]->s_n; // store vector size
-	x->one_div_sr = 1.0f / (float)x->sr; // store 1 / sr
-
-	dsp_addv(csound_perform, x->numPerformArgs, perform_args);
-	MemoryFree(perform_args);
-
-	if(cso->m_compiled && x->sr != cso->m_sr)
-	{
-		if(!x->matchMaxSR && x->messageOutputEnabled)
-			object_error(x->m_obj, "Max sr (%d) != Csound sr (%d)", x->sr, x->cso->m_sr);
-		else if(x->matchMaxSR)
-		{
-			cso->Compile();
-		}
-	}
-
-	x->evenlyDivisible = (x->vectorSize % x->cso->m_ksmps == 0);
 }
 
 void csound_dsp64(t_csound *x, t_object *dsp64, short *count, double samplerate, long maxvectorsize, long flags)
 {
 	CsoundObject *cso = x->cso;
-//	int i=0, totalVectors=0;
-    int totalVectors=0;
-//	void **perform_args;
 
-	totalVectors = x->numInSignals + x->numOutSignals;
-	x->numPerformArgs = totalVectors + 1;
-
-//	perform_args = (void **) MemoryNew(sizeof(void*) * (totalVectors + 1));
-//	perform_args[0] = (void *) x;  // first argument is a pointer to the t_csound struct
-//	for(i=1; i<=totalVectors; i++) perform_args[i] = (void*) sp[i-1]->s_vec;
-
-//	x->sr = sp[0]->s_sr;  // store current sampling rate
-    x->sr = (int)samplerate;  // store current sampling rate
-//	x->vectorSize = sp[0]->s_n; // store vector size
-    x->vectorSize = maxvectorsize;
-	x->one_div_sr = 1.0f / (float)x->sr; // store 1 / sr
-
-//	dsp_addv(csound_perform, x->numPerformArgs, perform_args);
+	x->sr = (long)samplerate;
+	x->vectorSize = maxvectorsize;
 	dsp_add64(dsp64, (t_object*)x, (t_perfroutine64)csound_perform64, 0, NULL);
-//	MemoryFree(perform_args);
 
 	if(cso->m_compiled && x->sr != cso->m_sr)
 	{
 		if(!x->matchMaxSR && x->messageOutputEnabled)
-			object_error(x->m_obj, "Max sr (%d) != Csound sr (%d)", x->sr, x->cso->m_sr);
+			object_error(x->m_obj, "Max sr (%ld) != Csound sr (%d)", x->sr, cso->m_sr);
 		else if(x->matchMaxSR)
-		{
 			cso->Compile();
-		}
 	}
 
-	x->evenlyDivisible = (x->vectorSize % x->cso->m_ksmps == 0);
+	x->evenlyDivisible = (x->vectorSize % cso->m_ksmps == 0);
 }
 
 void csound_int(t_csound *x, long n)
@@ -413,7 +299,7 @@ void csound_control(t_csound *x, t_symbol *s, short argc, t_atom *argv)
 	CsoundObject *cso = x->cso;
 	Sequencer &seq = cso->m_sequencer;
 	int type;
-	MYFLT f_val = FL(0.0);
+	cs_float f_val = 0;
 	char *s_val = NULL;
 	char *name = NULL;
 
@@ -430,8 +316,8 @@ void csound_control(t_csound *x, t_symbol *s, short argc, t_atom *argv)
 	name = argv[0].a_w.w_sym->s_name;
 	switch(argv[1].a_type)
 	{
-	case A_FLOAT: f_val = (MYFLT) atom_getfloat(&argv[1]); break;
-	case A_LONG:  f_val = (MYFLT) atom_getlong(&argv[1]); break;
+	case A_FLOAT: f_val = (cs_float) atom_getfloat(&argv[1]); break;
+	case A_LONG:  f_val = (cs_float) atom_getlong(&argv[1]); break;
 	case A_SYM:   s_val = argv[1].a_w.w_sym->s_name; break;
 	}
 
@@ -592,9 +478,9 @@ void csound_event(t_csound *x, t_symbol *s, short argc, t_atom *argv)
 		Sequencer &seq = cso->m_sequencer;
 
 		if(seq.Recording()) seq.AddCsoundEvent(buffer, true);
-		ScopedLock k(x->cso->m_lock);
-		if(cso->m_compiled && !cso->m_performanceFinished)
-			csoundInputMessage(x->cso->m_csound, buffer);
+		ScopedLock k(cso->m_lock);
+		if(cso->Running())
+			csoundEventString(cso->m_csound, buffer, 0);
 	}
 }
 
@@ -641,7 +527,8 @@ void *csound_new(t_symbol *s, short argc, t_atom *argv)
 		if(firstTime)
 		{
 			// Post the version number.
-			object_post(x->m_obj, "csound~ v1.1.3");
+			const int v = csoundGetVersion();
+			object_post(x->m_obj, "csound~ %s (Csound %d.%d.%d)", CSOUND_TILDE_VERSION, v / 1000, (v / 10) % 100, v % 10);
 			firstTime = false;
 		}
 
@@ -695,7 +582,7 @@ void *csound_new(t_symbol *s, short argc, t_atom *argv)
 					else
 					{
 						if(strcmp(str, "noscale") == 0)
-							object_warn(x->m_obj, "\"noscale\" is depecrated. Scaling is automatic now.", str);
+							object_warn(x->m_obj, "\"noscale\" is deprecated. Scaling is automatic now.");
 					}
 					break;
 			}
@@ -714,11 +601,10 @@ void *csound_new(t_symbol *s, short argc, t_atom *argv)
 		// Add signal outlets.
 		for(i=0; i<x->numOutSignals; i++) outlet_new((t_object *)x, "signal");
 
-		x->sr = sys_getsr();
-		x->cso->m_inChans = x->numInSignals;
-		x->cso->m_outChans = x->numOutSignals;
-		x->in = (float **) MemoryNew(sizeof(float *) * x->numInSignals);
-		x->out = (float **) MemoryNew(sizeof(float *) * x->numOutSignals);
+		x->sr = (long)sys_getsr();
+		x->vectorSize = (long)sys_getblksize();
+		x->cso->m_inChans = (int)x->numInSignals;
+		x->cso->m_outChans = (int)x->numOutSignals;
 
 		x->cso->m_defaultPathID = path_getdefault();
 
@@ -775,8 +661,6 @@ void csound_free(t_csound *x)
 	freeobject((t_object *) x->outputClock);
 	clock_unset(x->msgClock);
 	freeobject((t_object *) x->msgClock);
-	MemoryFree(x->in);
-	MemoryFree(x->out);
 	delete x->cso;
 }
 
@@ -831,8 +715,7 @@ void csound_playstop(t_csound *x)
 	x->cso->m_sequencer.StopPlaying();
 }
 
-// To reset, just call the csound_start() function.  csound_start() calls
-// csoundPreCompile(), which calls csoundReset() automatically.
+// Compiling stops and resets Csound first.
 void csound_reset(t_csound *x)
 {
 	defer_low(x->m_obj, (method)csound_startDeferred, NULL, 0, NULL);
@@ -932,22 +815,7 @@ void csound_writeDeferred(t_csound *x, t_symbol *s, short argc, t_atom *argv)
 		else
 			absPath = cso->m_defaultPath + "/" + file;
 
-		if(seq.m_read_write_thread_exists)
-		{
-			object_error(x->m_obj, "Can't write sequence to file; previous writing thread still working.");
-			return;
-		}
-
-		Sequencer::ParamObject *spo = new Sequencer::ParamObject(&seq, absPath);
-		void* result = NULL;
-
-		result = csoundCreateThread(Sequencer_WriteThreadFunc, (void*)spo);
-		if(result == NULL)
-			object_error(x->m_obj, "Could not create writing thread.");
-    else {
-      seq.m_read_write_thread = result;
-			seq.m_read_write_thread_exists = true;
-    }
+		seq.Write(absPath);
 	}
 	catch(std::exception & ex)
 	{
@@ -986,22 +854,7 @@ void csound_readDeferred(t_csound *x, t_symbol *s, short argc, t_atom *argv)
 		else
 			absPath = cso->m_defaultPath + "/" + file;
 
-		if(seq.m_read_write_thread_exists)
-		{
-			object_error(x->m_obj, "Can't read sequence from file; previous reading/writing thread still working.");
-			return;
-		}
-
-		Sequencer::ParamObject *spo = new Sequencer::ParamObject(&seq, absPath);
-
-
-		void *result = csoundCreateThread(Sequencer_ReadThreadFunc, (void*)spo);
-		if(result == NULL)
-			object_error(x->m_obj, "Could not create reading thread.");
-    else {
-      seq.m_read_write_thread = result;
-			seq.m_read_write_thread_exists = true;
-    }
+		seq.Read(absPath);
 	}
 	catch(std::exception & ex)
 	{
@@ -1101,7 +954,7 @@ void csound_readbuf(t_csound *x, t_symbol *s, short argc, t_atom *argv)
 		}
 	}
 
-	ScopedLock(cso->m_lock);
+	ScopedLock k(cso->m_lock);
 
 	if(cso->m_compiled && !cso->m_performanceFinished)
 	{
@@ -1141,7 +994,7 @@ void csound_writebuf(t_csound *x, t_symbol *s, short argc, t_atom *argv)
 		}
 	}
 
-	ScopedLock(cso->m_lock);
+	ScopedLock k(cso->m_lock);
 
 	if(cso->m_compiled && !cso->m_performanceFinished)
 	{
@@ -1154,7 +1007,7 @@ void csound_rsidx(t_csound *x, t_symbol *s, short argc, t_atom *argv)
 {
 	CsoundObject *cso = x->cso;
 	int tableNum, index, result = -1;
-	MYFLT val;
+	cs_float val = 0;
 
 	if(argc != 2 || argv[0].a_type != A_LONG || argv[1].a_type != A_LONG) return;
 	tableNum = atom_getlong(&argv[0]);
@@ -1190,13 +1043,13 @@ void csound_wsidx(t_csound *x, t_symbol *s, short argc, t_atom *argv)
 {
 	CsoundObject *cso = x->cso;
 	int tableNum, index, result = 0;
-	float val;
+	cs_float val;
 
 	if(argc != 3 || argv[0].a_type != A_LONG || argv[1].a_type != A_LONG ||
 	   (argv[2].a_type != A_FLOAT && argv[2].a_type != A_LONG)) return;
 	tableNum = atom_getlong(&argv[0]);
 	index = atom_getlong(&argv[1]);
-	val = (float)(argv[2].a_type == A_FLOAT ? atom_getfloat(&argv[2]) : atom_getlong(&argv[2]));
+	val = (cs_float)(argv[2].a_type == A_FLOAT ? atom_getfloat(&argv[2]) : atom_getlong(&argv[2]));
 	if(index < 0) return;
 
 	{
@@ -1418,4 +1271,84 @@ t_max_err csound_output_set(t_csound *x, void *attr, long ac, t_atom *av)
 		}
 	}
 	return MAX_ERR_NONE;
+}
+
+// ---- Live coding (Csound 7) ----
+
+/* Atoms joined by spaces; a code string usually arrives as one symbol. */
+static std::string atoms_to_text(long argc, t_atom *argv)
+{
+	std::string text;
+	char num[64];
+	for(long i = 0; i < argc; i++)
+	{
+		if(i) text += ' ';
+		switch(atom_gettype(argv + i))
+		{
+		case A_SYM:   text += atom_getsym(argv + i)->s_name; break;
+		case A_LONG:  snprintf(num, sizeof num, "%lld", (long long)atom_getlong(argv + i)); text += num; break;
+		case A_FLOAT: snprintf(num, sizeof num, "%.17g", atom_getfloat(argv + i)); text += num; break;
+		default: break;
+		}
+	}
+	return text;
+}
+
+/* In live mode (no input files), start Csound if it is not running. */
+static bool ensure_running(t_csound *x)
+{
+	CsoundObject *cso = x->cso;
+	if(!cso->Running() && cso->m_args.LiveMode()) cso->Compile();
+	return cso->Running();
+}
+
+static void csound_orcDeferred(t_csound *x, t_symbol *s, long argc, t_atom *argv)
+{
+	ensure_running(x);
+	x->cso->CompileOrc(atoms_to_text(argc, argv));
+}
+
+static void csound_evalcodeDeferred(t_csound *x, t_symbol *s, long argc, t_atom *argv)
+{
+	cs_float result;
+	ensure_running(x);
+	if(!x->cso->EvalCode(atoms_to_text(argc, argv), result)) return;
+	t_atom reply[2];
+	atom_setsym(reply, gensym("evalcode"));
+	atom_setfloat(reply + 1, result);
+	outlet_list(x->message_outlet, NULL, 2, reply);
+}
+
+static void csound_csdDeferred(t_csound *x, t_symbol *s, long argc, t_atom *argv)
+{
+	ensure_running(x);
+	x->cso->CompileCsdText(atoms_to_text(argc, argv));
+}
+
+static void csound_scoreDeferred(t_csound *x, t_symbol *s, long argc, t_atom *argv)
+{
+	const std::string score = atoms_to_text(argc, argv);
+	ensure_running(x);
+	if(x->cso->ScoreText(score) && x->cso->m_sequencer.Recording())
+		x->cso->m_sequencer.AddCsoundEvent(score.c_str(), true);
+}
+
+void csound_orc(t_csound *x, t_symbol *s, long argc, t_atom *argv)
+{
+	defer_low(x->m_obj, (method)csound_orcDeferred, s, (short)argc, argv);
+}
+
+void csound_evalcode(t_csound *x, t_symbol *s, long argc, t_atom *argv)
+{
+	defer_low(x->m_obj, (method)csound_evalcodeDeferred, s, (short)argc, argv);
+}
+
+void csound_csd(t_csound *x, t_symbol *s, long argc, t_atom *argv)
+{
+	defer_low(x->m_obj, (method)csound_csdDeferred, s, (short)argc, argv);
+}
+
+void csound_score(t_csound *x, t_symbol *s, long argc, t_atom *argv)
+{
+	defer_low(x->m_obj, (method)csound_scoreDeferred, s, (short)argc, argv);
 }

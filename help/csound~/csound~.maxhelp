@@ -273,7 +273,8 @@
                                     "source": [ "obj-5", 0 ]
                                 }
                             }
-                        ]
+                        ],
+                        "showontab": 1
                     },
                     "patching_rect": [ 790.0, 299.0, 67.0, 22.0 ],
                     "text": "p scripting"
@@ -410,7 +411,7 @@
                     "presentation": 1,
                     "presentation_linecount": 2,
                     "presentation_rect": [ 50.0, 33.0, 121.0, 74.0 ],
-                    "text": "csound~ v1.1.3",
+                    "text": "csound~ 2.0.0 for Csound 7",
                     "textcolor": [ 0.93, 0.93, 0.97, 1.0 ],
                     "varname": "autohelp_top_title"
                 }
@@ -1282,7 +1283,8 @@
                                     "source": [ "obj-63", 0 ]
                                 }
                             }
-                        ]
+                        ],
+                        "showontab": 1
                     },
                     "patching_rect": [ 789.0, 127.0, 134.0, 22.0 ],
                     "text": "p \"chn string channels\""
@@ -1467,7 +1469,8 @@
                                 }
                             }
                         ],
-                        "lines": []
+                        "lines": [],
+                        "showontab": 1
                     },
                     "patching_rect": [ 789.0, 105.0, 139.0, 22.0 ],
                     "text": "p \"csound~ arguments\""
@@ -1872,7 +1875,8 @@
                                     "source": [ "obj-7", 0 ]
                                 }
                             }
-                        ]
+                        ],
+                        "showontab": 1
                     },
                     "patching_rect": [ 790.0, 278.0, 100.0, 22.0 ],
                     "text": "p \"run message\""
@@ -3362,7 +3366,8 @@
                                     "source": [ "obj-9", 0 ]
                                 }
                             }
-                        ]
+                        ],
+                        "showontab": 1
                     },
                     "patching_rect": [ 790.0, 191.0, 140.0, 22.0 ],
                     "text": "p \"loadsamp message\"",
@@ -3678,7 +3683,8 @@
                                     "source": [ "obj-7", 0 ]
                                 }
                             }
-                        ]
+                        ],
+                        "showontab": 1
                     },
                     "patching_rect": [ 790.0, 256.0, 88.0, 22.0 ],
                     "text": "p \"record play\""
@@ -3785,7 +3791,7 @@
                                     "numoutlets": 0,
                                     "patching_rect": [ 307.0, 165.0, 276.0, 33.0 ],
                                     "style": "default",
-                                    "text": "When using the \"noscale\" flag, remember to add the line \"0dbfs = 1\" in your orchestra header."
+                                    "text": "\"noscale\" is deprecated: csound~ scales audio by 0dbfs."
                                 }
                             },
                             {
@@ -4607,7 +4613,8 @@
                                     "source": [ "obj-9", 0 ]
                                 }
                             }
-                        ]
+                        ],
+                        "showontab": 1
                     },
                     "patching_rect": [ 790.0, 83.0, 124.0, 22.0 ],
                     "text": "p \"audio input/output\""
@@ -5720,7 +5727,8 @@
                                     "source": [ "obj-8", 0 ]
                                 }
                             }
-                        ]
+                        ],
+                        "showontab": 1
                     },
                     "patching_rect": [ 790.0, 320.0, 125.0, 22.0 ],
                     "text": "p \"writebuf message\""
@@ -7136,7 +7144,8 @@
                                     "source": [ "obj-9", 0 ]
                                 }
                             }
-                        ]
+                        ],
+                        "showontab": 1
                     },
                     "patching_rect": [ 790.0, 234.0, 124.0, 22.0 ],
                     "text": "p \"readbuf message\"",
@@ -7820,7 +7829,8 @@
                                     "source": [ "obj-8", 0 ]
                                 }
                             }
-                        ]
+                        ],
+                        "showontab": 1
                     },
                     "patching_rect": [ 790.0, 212.0, 149.0, 22.0 ],
                     "text": "p \"rsidx wsidx messages\""
@@ -7975,7 +7985,8 @@
                                 }
                             }
                         ],
-                        "lines": []
+                        "lines": [],
+                        "showontab": 1
                     },
                     "patching_rect": [ 790.0, 170.0, 194.0, 22.0 ],
                     "text": "p \"invalue outvalue chnget chnset\""
@@ -8215,7 +8226,8 @@
                                 }
                             }
                         ],
-                        "lines": []
+                        "lines": [],
+                        "showontab": 1
                     },
                     "patching_rect": [ 790.0, 149.0, 123.0, 22.0 ],
                     "text": "p \"csound message\""
@@ -9821,6 +9833,241 @@
                     "proportion": 0.39,
                     "varname": "autohelp_top_panel"
                 }
+            },
+            {
+                "box": {
+                    "id": "tab-live",
+                    "maxclass": "newobj",
+                    "numinlets": 0,
+                    "numoutlets": 0,
+                    "patching_rect": [ 20.0, 540.0, 100.0, 22.0 ],
+                    "text": "p \"live coding\"",
+                    "patcher": {
+                        "fileversion": 1,
+                        "appversion": {
+                            "major": 9,
+                            "minor": 2,
+                            "revision": 2,
+                            "architecture": "x64",
+                            "modernui": 1
+                        },
+                        "classnamespace": "box",
+                        "rect": [ 0.0, 26.0, 960.0, 650.0 ],
+                        "showontab": 1,
+                        "boxes": [
+                            {
+                                "box": {
+                                    "id": "title",
+                                    "maxclass": "comment",
+                                    "numinlets": 1,
+                                    "numoutlets": 0,
+                                    "patching_rect": [ 20, 15, 700, 24 ],
+                                    "text": "live coding: orc, score, csd, evalcode",
+                                    "fontface": 1,
+                                    "fontsize": 16.0
+                                }
+                            },
+                            {
+                                "box": {
+                                    "id": "desc",
+                                    "maxclass": "comment",
+                                    "numinlets": 1,
+                                    "numoutlets": 0,
+                                    "patching_rect": [ 20, 45, 900, 61 ],
+                                    "text": "With no csd, orc or sco argument, csound~ runs in live mode. The first of these messages\nstarts an empty Csound 7 engine: Max's sample rate, ksmps 32, nchnls = signal outlets,\nnchnls_i = signal inlets, 0dbfs 1. Csound options in the box or a 'csound' message override them.\norc, score and csd compile text into the running engine; evalcode replies 'evalcode <value>'.",
+                                    "linecount": 4
+                                }
+                            },
+                            {
+                                "box": {
+                                    "id": "ed",
+                                    "maxclass": "csnd_code",
+                                    "numinlets": 1,
+                                    "numoutlets": 1,
+                                    "outlettype": [ "" ],
+                                    "patching_rect": [ 20, 120, 520, 300 ],
+                                    "file": "",
+                                    "csnd_code_text": "; Shift-Return: the instr under the caret, else the line, as `orc`.\n; Cmd-Return: everything.\ngiRoot = 220\n\ninstr 1\n  kenv linseg 0, 0.01, p5, p3 - 0.11, p5, 0.1, 0\n  asig vco2 kenv, giRoot * p4\n  outs asig, asig\nendin\n\nschedule 1, 0, 1, 1, 0.2\nschedule 1, 0.25, 1, 1.5, 0.2\n",
+                                    "csnd_code_caret": 0,
+                                    "csnd_code_scroll": 0.0
+                                }
+                            },
+                            {
+                                "box": {
+                                    "id": "ed-c",
+                                    "maxclass": "comment",
+                                    "numinlets": 1,
+                                    "numoutlets": 0,
+                                    "patching_rect": [ 20, 425, 520, 20 ],
+                                    "text": "csnd_code: Shift-Return sends a block or line, Cmd-Return everything."
+                                }
+                            },
+                            {
+                                "box": {
+                                    "id": "m-score",
+                                    "maxclass": "message",
+                                    "numinlets": 2,
+                                    "numoutlets": 1,
+                                    "outlettype": [ "" ],
+                                    "patching_rect": [ 560, 120, 130, 22.0 ],
+                                    "text": "score i1 0 2 2 0.2"
+                                }
+                            },
+                            {
+                                "box": {
+                                    "id": "m-eval",
+                                    "maxclass": "message",
+                                    "numinlets": 2,
+                                    "numoutlets": 1,
+                                    "outlettype": [ "" ],
+                                    "patching_rect": [ 560, 155, 170, 22.0 ],
+                                    "text": "evalcode return giRoot * 2"
+                                }
+                            },
+                            {
+                                "box": {
+                                    "id": "m-orc",
+                                    "maxclass": "message",
+                                    "numinlets": 2,
+                                    "numoutlets": 1,
+                                    "outlettype": [ "" ],
+                                    "patching_rect": [ 560, 190, 120, 22.0 ],
+                                    "text": "orc giRoot = 330"
+                                }
+                            },
+                            {
+                                "box": {
+                                    "id": "m-stop",
+                                    "maxclass": "message",
+                                    "numinlets": 2,
+                                    "numoutlets": 1,
+                                    "outlettype": [ "" ],
+                                    "patching_rect": [ 560, 225, 40, 22.0 ],
+                                    "text": "stop"
+                                }
+                            },
+                            {
+                                "box": {
+                                    "id": "m-c",
+                                    "maxclass": "comment",
+                                    "numinlets": 1,
+                                    "numoutlets": 0,
+                                    "patching_rect": [ 740, 120, 200, 120 ],
+                                    "text": "Each message's arguments are\njoined with spaces into one\nline of Csound code. Commas\nsplit Max messages, so use\ncsnd_code for code with commas.",
+                                    "linecount": 5
+                                }
+                            },
+                            {
+                                "box": {
+                                    "id": "cs",
+                                    "maxclass": "newobj",
+                                    "numinlets": 2,
+                                    "numoutlets": 6,
+                                    "outlettype": [ "signal", "signal", "list", "int", "bang", "bang" ],
+                                    "patching_rect": [ 20, 460, 120.0, 22.0 ],
+                                    "text": "csound~"
+                                }
+                            },
+                            {
+                                "box": {
+                                    "id": "dac",
+                                    "maxclass": "ezdac~",
+                                    "numinlets": 2,
+                                    "numoutlets": 0,
+                                    "patching_rect": [ 20, 500, 45.0, 45.0 ]
+                                }
+                            },
+                            {
+                                "box": {
+                                    "id": "route",
+                                    "maxclass": "newobj",
+                                    "numinlets": 2,
+                                    "numoutlets": 2,
+                                    "outlettype": [ "", "" ],
+                                    "patching_rect": [ 200, 500, 100, 22.0 ],
+                                    "text": "route evalcode"
+                                }
+                            },
+                            {
+                                "box": {
+                                    "id": "num",
+                                    "maxclass": "flonum",
+                                    "numinlets": 1,
+                                    "numoutlets": 2,
+                                    "outlettype": [ "", "bang" ],
+                                    "parameter_enable": 0,
+                                    "patching_rect": [ 200, 535, 60.0, 22.0 ]
+                                }
+                            },
+                            {
+                                "box": {
+                                    "id": "num-c",
+                                    "maxclass": "comment",
+                                    "numinlets": 1,
+                                    "numoutlets": 0,
+                                    "patching_rect": [ 265, 535, 200, 20 ],
+                                    "text": "evalcode result"
+                                }
+                            }
+                        ],
+                        "lines": [
+                            {
+                                "patchline": {
+                                    "source": [ "ed", 0 ],
+                                    "destination": [ "cs", 0 ]
+                                }
+                            },
+                            {
+                                "patchline": {
+                                    "source": [ "m-score", 0 ],
+                                    "destination": [ "cs", 0 ]
+                                }
+                            },
+                            {
+                                "patchline": {
+                                    "source": [ "m-eval", 0 ],
+                                    "destination": [ "cs", 0 ]
+                                }
+                            },
+                            {
+                                "patchline": {
+                                    "source": [ "m-orc", 0 ],
+                                    "destination": [ "cs", 0 ]
+                                }
+                            },
+                            {
+                                "patchline": {
+                                    "source": [ "m-stop", 0 ],
+                                    "destination": [ "cs", 0 ]
+                                }
+                            },
+                            {
+                                "patchline": {
+                                    "source": [ "cs", 0 ],
+                                    "destination": [ "dac", 0 ]
+                                }
+                            },
+                            {
+                                "patchline": {
+                                    "source": [ "cs", 1 ],
+                                    "destination": [ "dac", 1 ]
+                                }
+                            },
+                            {
+                                "patchline": {
+                                    "source": [ "cs", 2 ],
+                                    "destination": [ "route", 0 ]
+                                }
+                            },
+                            {
+                                "patchline": {
+                                    "source": [ "route", 0 ],
+                                    "destination": [ "num", 0 ]
+                                }
+                            }
+                        ]
+                    }
+                }
             }
         ],
         "lines": [
@@ -10271,6 +10518,7 @@
                 }
             }
         ],
-        "autosave": 0
+        "autosave": 0,
+        "showrootpatcherontab": 1
     }
 }

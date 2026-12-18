@@ -21,91 +21,58 @@
     Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA
 */
 
-#include "includes.h"
-#include "definitions.h"
-#include "csound.h"
-#include "memory.h"
-#include "sndfile.h"
-#include "util.h"
-
 #ifndef _CSOUNDTABLE_H
 #define _CSOUNDTABLE_H
 
+#include "includes.h"
+#include "definitions.h"
+#include "csound.h"
+
 namespace dvx {
 
+/* Csound function tables: sound files and [buffer~]s in, [buffer~]s out.
+   Call only while compiled and performing, with the CsoundObject lock held.
+   A table has no channel count: a table filled from all channels holds them interleaved. */
 class CsoundTable
 {
 public:
-	CsoundTable(t_object *o, CSOUND *c) : m_obj(o), m_csound(c), m_data(NULL), m_num(-1) {}
-	~CsoundTable() {}
+	CsoundTable(t_object *o, CSOUND *c) : m_obj(o), m_csound(c), m_data(nullptr), m_num(-1), m_samples(0) {}
 
-	t_object *m_obj;
-	CSOUND *m_csound; // Do not delete/free! Data pointed to is allocated by Csound.
-	MYFLT* m_data;    // Do not delete/free! Data pointed to is allocated by Csound.
-	int m_num;
-	int m_channels;
-	int m_samples;
-	int m_frames;
-	
-	// Return true if num exists, false otherwise.
-	static bool TableExists(CSOUND *csound, int num);
-
-	// Return true if num exists, false otherwise.
-	bool TableExists(int num);
-
-	// Return true if num exists, false otherwise.  Fills m_data with audio data if true.
+	/* Point m_data at table `num`. False if it does not exist. */
 	bool GetTable(int num);
 
-	/*
-	   If num doesn't exist, it will be created.  
-	   If num exists, resize == true, and new size is different power of 2, then it will be replaced.
-	   If sizeTime == 0, then audio data will be read from offsetTime until end of file or until Csound table is full.
-   
-	   Return values:
-		   0 on success.
-		  -1 if file cannot be opened/found.
-		   1 if offset is greater than length of file.
-		   2 on failure to read audio data from file.
-	*/   
-	int LoadAudioFile(char *filename, int num, int channel, int resize, float offsetTime, float sizeTime);
+	/* Fill table `num` from a sound file (GEN01), from offsetTime seconds, for sizeTime
+	   seconds (0 = to the end). channel 0 reads all channels interleaved.
+	   A missing table, or any table when resize is set, is replaced by one sized to the
+	   data and normalized; otherwise the existing table is filled raw, up to its length.
+	   Returns 0, -1 (file unreadable), 1 (offset past end), 2 (table not created). */
+	int LoadAudioFile(const char *filename, int num, int channel, int resize, float offsetTime, float sizeTime);
 
-	/*
-	   Similar to CsoundTable_LoadAudioFile() in functionality, except this function reads audio data from MSP buffer~'s.
-	   A negative offsetTime or sizeTime means that time is in frames.
-	   A positive offsetTime or sizeTime means that time is in seconds.
-
-	   Since there is no way to tell how many channels a Csound table has:
-	   -> Assume every Csound table has only 1 channel.
-	   -> sourceChannel range is {1, # of channels in buffer~}
-	   -> If sourceChannel == 0, then assume Csound table has same # of channels as buffer~, then copy all channels.
-   
-	   Return values:
-			0 on success.
-		   -1 if no [buffer~] with name bufferSymbol exists.
-			1 if offset is greater than length of [buffer~].
-			2 if could not create csound table.
-	*/ 
+	/* Copy a [buffer~] into table `num`. Positive times are seconds, negative times frames;
+	   sizeTime 0 copies to the end. sourceChannel 0 copies all channels interleaved.
+	   A missing table, or any table when resize is set, is created to fit.
+	   Returns 0, -1 (no buffer~), 1 (offset past end), 2 (table not created). */
 	int ReadBufferTilde(t_symbol *bufferSymbol, int num, int sourceChannel, int resize, float offsetTime, float sizeTime);
 
-	/*
-	   Copies audio data from an MSP buffer~ to a Csound table.
-	   A negative offsetTime or sizeTime means that time is in frames.
-	   A positive offsetTime or sizeTime means that time is in seconds.
-  
-	   Since there is no way to tell how many channels a Csound table has:
-	   -> Assume every Csound table has only 1 channel.
-	   -> targetChannel range is {1, # of channels in buffer~}
-	   -> If sourceChannel == 0, then assume Csound table has same # of channels as buffer~, then copy all channels.
-	*/ 
+	/* Copy table `num` into a [buffer~], with the same time and channel conventions.
+	   Returns 0, -1 (no buffer~, table or channel), 1 (offset past end). */
 	int WriteBufferTilde(t_symbol *bufferSymbol, int num, int targetChannel, float offsetTime, float sizeTime);
 
-	// Returns 0 on success, 1 if table doesn't exist, 2 if index out of bounds.
-	int Get(int num, int index, MYFLT *value);
+	/* 0, 1 (no table), 2 (index out of range). */
+	int Get(int num, int index, cs_float *value);
+	int Set(int num, int index, cs_float value);
 
-	// Returns 0 on success, 1 if table doesn't exist, 2 if index out of bounds.
-	int Set(int num, int index, MYFLT value);
+private:
+	/* Run global orchestra code; returns its `return` value (0 on failure). */
+	cs_float Eval(const std::string & code);
+
+	t_object *m_obj;
+	CSOUND *m_csound;
+	cs_float *m_data; // owned by Csound
+	int m_num;
+	int m_samples;    // table length without the guard point
 };
 
-} // namespace ct
+} // namespace dvx
 
 #endif

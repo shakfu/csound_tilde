@@ -24,24 +24,38 @@
 #include "definitions.h"
 #include "memory.h"
 #include "Lock.h"
-#include <vector>
-#include <boost/circular_buffer.hpp>
 
 #ifndef _MIDI_H
 #define _MIDI_H
 
-#define MAX_MIDI_MESSAGE_SIZE 3
 
 namespace dvx {
 
-// A circular byte buffer.
+/* Fixed-capacity byte ring; never allocates, so the audio thread can use it. */
+class ByteRing
+{
+public:
+	enum { CAPACITY = 256 };
+	bool empty() const { return m_size == 0; }
+	bool full() const { return m_size == CAPACITY; }
+	size_t size() const { return m_size; }
+	size_t capacity() const { return CAPACITY; }
+	csbyte front() const { return m_data[m_head]; }
+	void pop_front() { m_head = (m_head + 1) % CAPACITY; --m_size; }
+	void push_back(csbyte b) { m_data[(m_head + m_size) % CAPACITY] = b; ++m_size; }
+	void clear() { m_head = m_size = 0; }
+
+private:
+	csbyte m_data[CAPACITY];
+	size_t m_head = 0, m_size = 0;
+};
+
+// A circular byte buffer of MIDI messages.
 class MidiBuffer
 {
 public:
 	MidiBuffer(t_object * o);
 	virtual ~MidiBuffer() {}
-
-	enum { BUFFER_SIZE = 256 };
 
 public:
 	/* Empty the buffer and reset the active note matrix. */
@@ -81,7 +95,7 @@ private:
 	   Does not lock/unlock m_lock.  Does not check m_buffer's size. */
 	csbyte Dequeue();
 
-	boost::circular_buffer<csbyte> m_buffer; // Contains the MIDI bytes.
+	ByteRing m_buffer;         // Contains the MIDI bytes.
 	bool m_sysex; // Used to filter out sysex data.
 	DEFAULT_LOCK_TYPE m_lock;  // Protects the buffer for thread safety.
 	t_object *m_obj;

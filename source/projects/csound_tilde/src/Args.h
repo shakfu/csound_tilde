@@ -23,6 +23,7 @@
 
 #include "includes.h"
 #include "definitions.h"
+#include <iterator>
 #include <list>
 
 
@@ -49,6 +50,15 @@ public:
 	inline const std::string & OrcPath() { return m_orcPath; }
 	inline const std::string & ScoPath() { return m_scoPath; }
 	inline bool RenderingToFile() const { return m_renderingToFile; }
+
+	/* No csd, orc or sco: Csound starts empty and takes code from orc/csd/score messages. */
+	inline bool LiveMode() const { return m_csdPath.empty() && m_orcPath.empty() && m_scoPath.empty(); }
+
+	/* True if some argument starts with `prefix`. */
+	bool HasOption(const char *prefix) const;
+
+	/* The arguments after argv[0]. */
+	std::list<std::string> Options() const { return std::list<std::string>(std::next(m_list.begin()), m_list.end()); }
 
 private:
 	void ClearArray();

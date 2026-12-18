@@ -79,12 +79,13 @@ Scripter::Scripter(t_object *o, dvx::ChannelGroup & cg) :
 
 void Scripter::AddElement(t_object *patcher, t_object *o)
 {
-	m_elements.push_back(new Element(o));
+	m_elements.emplace_back(o);
 }
 
 Element* Scripter::AddElement(t_object *patcher, const std::string & s, bool addCompanions)
 {
-	Element *e = new Element(patcher, s);
+	m_elements.emplace_back(patcher, s);
+	Element *e = &m_elements.back();
 	t_rect parent_patch_rect;
 	object_attr_get_rect(patcher, gensym("rect"), &parent_patch_rect);
 
@@ -96,9 +97,6 @@ Element* Scripter::AddElement(t_object *patcher, const std::string & s, bool add
 		if(m_prev_rect.width != 0.0)
 			e->move(m_prev_rect.r + 5.0, 0.0); 
 	}
-
-	// Insert newly created element into m_elements.
-	m_elements.push_back(e);
 
 	// Save current element's patching_rect to make future collision detection less costly.
 	memcpy(&m_prev_rect, &e->m_rect, sizeof(t_rectex));
@@ -135,12 +133,8 @@ Element* Scripter::AddElement(t_object *patcher, const std::string & s, bool add
 
 bool Scripter::collides(const Element & e)
 {
-	boost::ptr_list<Element>::iterator it;
-	for(it = m_elements.begin(); it != m_elements.end(); it++)
-	{
-		if(it->collision(e))
-			return true;
-	}
+	for(Element & x : m_elements)
+		if(x.collision(e)) return true;
 	return false;
 }
 

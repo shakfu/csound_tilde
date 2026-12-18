@@ -81,27 +81,6 @@ void to_lower(std::string & str)
 		str[i] = tolower(str[i]);
 }
 
-// Reverses size bytes in b.
-void reverseBytes(csbyte *b, int size)
-{
-	int i, j, limit = size >> 1;
-
-	--size;
-
-	for(i=0; i < limit; ++i)
-	{
-		j = size - i;
-		b[i] ^= b[j];
-		b[j] ^= b[i];
-		b[i] ^= b[j];
-	}
-}
-
-void reverseNumber(csbyte *b, int size, bool reverse)
-{
-	if(reverse && size > 1)	reverseBytes(b, size);
-}
-
 int nextPowOf2(int n)
 {
 	int next = 1;

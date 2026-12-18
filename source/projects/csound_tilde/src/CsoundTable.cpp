@@ -20,460 +20,233 @@
     License along with this software; if not, write to the Free Software
     Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA
 */
-#if defined(__MACH__)
-#include <CoreServices/CoreServices.h>
-#endif
 
 #include "CsoundTable.h"
-#include "buffer.h"	// Leave this out of CsoundTable.h; it causes conflicts with boost/max header combo.
+#include "util.h"
+#include "ext_buffer.h"
+#include <algorithm>
+#include <vector>
 
 using namespace dvx;
 
+namespace {
+
+/* Locks a named [buffer~] for sample access; releases it on destruction. */
+class BufferLock
+{
+public:
+	BufferLock(t_object *owner, t_symbol *name) :
+		m_ref(buffer_ref_new(owner, name)), m_buf(nullptr), m_samples(nullptr)
+	{
+		m_buf = buffer_ref_getobject(m_ref);
+		if(m_buf) m_samples = buffer_locksamples(m_buf);
+	}
+	~BufferLock()
+	{
+		if(m_samples) buffer_unlocksamples(m_buf);
+		object_free(m_ref);
+	}
+	bool ok() const { return m_samples != nullptr; }
+	float *samples() const { return m_samples; }
+	long frames() const { return (long)buffer_getframecount(m_buf); }
+	long channels() const { return (long)buffer_getchannelcount(m_buf); }
+	double sr() const { return buffer_getsamplerate(m_buf); }
+	void dirty() { buffer_setdirty(m_buf); }
+
+private:
+	t_buffer_ref *m_ref;
+	t_buffer_obj *m_buf;
+	float *m_samples;
+};
+
+/* Positive: seconds at `sr`. Negative: frames. */
+long to_frames(float t, double sr) { return t >= 0 ? (long)(t * sr) : (long)-t; }
+
+} // namespace
+
+cs_float CsoundTable::Eval(const std::string & code)
+{
+	return csoundEvalCode(m_csound, code.c_str());
+}
+
 bool CsoundTable::GetTable(int num)
 {
-	MYFLT *table = NULL;
-	
+	cs_float *table = nullptr;
 	m_samples = csoundGetTable(m_csound, &table, num);
-	if(m_samples == -1) 
-	{	
-		m_data = NULL;
-		return false; // Table with # == num does not exist.
+	if(m_samples < 0)
+	{
+		m_data = nullptr;
+		m_samples = 0;
+		return false;
 	}
-
-	m_data = table;       // Store the pointer to Csound table audio.
+	m_data = table;
 	m_num = num;
-	m_channels = 1;       // Cannot get channel info yet; assume mono.
-	m_frames = m_samples; // Cannot get channel info yet; assume # of frames == # of samples.
 	return true;
 }
 
-bool CsoundTable::TableExists(CSOUND *csound, int num)
+int CsoundTable::LoadAudioFile(const char *filename, int num, int channel, int resize, float offsetTime, float sizeTime)
 {
-	MYFLT *table = NULL;
-	return -1 != csoundGetTable(csound, &table, num);
-}
-
-bool CsoundTable::TableExists(int num)
-{
-	MYFLT *table = NULL;
-	return -1 != csoundGetTable(m_csound, &table, num);
-}
-
-int CsoundTable::LoadAudioFile(char *filename, int num, int channel, int resize, float offsetTime, float sizeTime)
-{
-	char eventStr[MAX_EVENT_MESSAGE_SIZE];
-	SF_INFO sf;
-	SNDFILE *sf_ptr = NULL;
-	int offsetFrames, sizeFrames, sizeSamples;
-	int i, tmp, framesToRead, framesRead=0, result=0;
-    
-	if(!GetTable(num))
-	{   // num doesn't exist.
-		
-		if((sf_ptr = sf_open(filename, SFM_READ, &sf)) == NULL)
-		{
-			object_error(m_obj, "Unable to open %s.", filename);
-			return -1;
-		}
-		
-		if(channel > 0 && channel > sf.channels) channel = sf.channels;
-		offsetFrames = (int)(offsetTime * (float) sf.samplerate);
-		if(offsetFrames >= sf.frames) 
-		{
-			object_error(m_obj, "Offset time is greater than size of audio file.");
-			sf_close(sf_ptr);
-			return 1;
-		}
-		
-		if(sizeTime > 0.0f) 
-		{
-			// User has specified the amount of frames to read in seconds.
-			// If necessary, change sizeFrames so that (offsetFrames + sizeFrames) <= sf.frames.
-			sizeFrames = (int)(sizeTime * (float) sf.samplerate);
-			if((offsetFrames + sizeFrames) > sf.frames) sizeFrames = sf.frames - offsetFrames;
-		}
-		else sizeFrames = sf.frames - offsetFrames; // User didn't specify amount of frames to read.  Read from offset to end of file.
-		
-		// Get next power of two greater than the total # of frames to read.
-		if(channel > 0) m_samples = sizeFrames;
-		else            m_samples = sizeFrames * sf.channels;
-		m_samples = nextPowOf2(m_samples) + 1; // Add guard point for interpolating opcodes.
-		
-		snprintf(eventStr, MAX_EVENT_MESSAGE_SIZE-1, "f %d 0 %d 1 \"%s\" %f 0 %d", num, m_samples, filename, offsetTime, channel);
-		csoundInputMessage(m_csound, eventStr);
-		csoundPerformKsmps(m_csound); // Process one k-cycle to force table replacement now.
+	if(strchr(filename, '"'))
+	{
+		object_error(m_obj, "Sound file names may not contain '\"': %s", filename);
+		return -1;
 	}
-	else // num exists
-	{   
-		if((sf_ptr = sf_open(filename, SFM_READ, &sf)) == NULL)
-		{
-			object_error(m_obj, "Unable to open %s.", filename);
-			return -1;
-		}
-		
-		if(channel > 0 && channel > sf.channels) channel = sf.channels;
-		
-		offsetFrames = (int)(offsetTime * (float) sf.samplerate);
-		if(offsetFrames >= sf.frames) 
-		{
-			object_error(m_obj, "Offset time is greater than size of audio file.");
-			sf_close(sf_ptr);
-			return 1;
-		}
-		
-		if(sizeTime > 0.0f) 
-		{
-			// User has specified the amount of frames to read in seconds.
-			// If necessary, change sizeFrames so that (offsetFrames + sizeFrames) <= sf.frames.
-			sizeFrames = (int)(sizeTime * (float) sf.samplerate);
-			if((offsetFrames + sizeFrames) > sf.frames) sizeFrames = sf.frames - offsetFrames;
-		}
-		else sizeFrames = sf.frames - offsetFrames; // User didn't specify amount of frames to read.  Read from offset to end of file.
-		
-		if(channel == 0) sizeSamples = sizeFrames * sf.channels;
-		else             sizeSamples = sizeFrames;
-		
-		if(resize)
-		{
-			// Replace existing table.
-			sizeSamples = nextPowOf2(sizeSamples) + 1; 
-			snprintf(eventStr, MAX_EVENT_MESSAGE_SIZE-1, "f %d 0 %d 1 \"%s\" %f 0 %d", num, sizeSamples, filename, offsetTime, channel);
-			csoundInputMessage(m_csound, eventStr);
-			csoundPerformKsmps(m_csound); // Process one k-cycle to force table replacement now.
-		}
-		else
-		{	
-			try 
-			{	// Just read in as many samples as possible into existing table.
-
-				boost::scoped_ptr<MYFLT> scoped_ptr_buffer;
-				MYFLT *buffer = NULL;
-			
-				if(channel > 0 && sizeFrames > m_samples)        framesToRead = m_samples;
-				else if(channel == 0 && sizeSamples > m_samples) framesToRead = m_samples / sf.channels;
-				else                                             framesToRead = sizeFrames;
-		
-				// Create a temporary buffer for audio data.
-				scoped_ptr_buffer.reset(new MYFLT[framesToRead * sf.channels]); 
-				buffer = scoped_ptr_buffer.get();
-		
-				// Seek into the file by offsetFrames.
-				sf_seek(sf_ptr, offsetFrames, SEEK_SET);
-			
-				#ifdef USE_DOUBLE
-					framesRead = sf_readf_double(sf_ptr, (double*)buffer, framesToRead);
-				#else
-					framesRead = sf_readf_float(sf_ptr, buffer, framesToRead);
-				#endif		
-				if(framesRead != framesToRead) 
-				{
-					object_error(m_obj, "Reading audio data from %s failed.", filename);
-					result = 2;
-				}
-				else
-				{
-					memset(m_data, 0, sizeof(MYFLT) * m_samples); // Zero out the Csound table.
-			
-					if(channel == 0) 
-						// Copy all channels as interleaved data.
-						memcpy(m_data, buffer, sizeof(MYFLT) * framesRead * sf.channels);
-					else
-					{
-						tmp = channel-1;
-						for(i=0; i<framesRead; i++)
-							// Copy only the specified channel's data.
-							m_data[i] = buffer[i*sf.channels + tmp];
-					}
-				}	
-			}
-			catch(std::bad_alloc & ex)
-			{
-				object_error(m_obj, "CsoundTable::LoadAudioFile() : %s", ex.what());
-			}
-		}
+	const std::string q = std::string("\"") + filename + "\"";
+	const double sr = Eval("return filesr(" + q + ")");
+	const int chans = (int)Eval("return filenchnls(" + q + ")");
+	if(sr <= 0 || chans <= 0)
+	{
+		object_error(m_obj, "Unable to open %s.", filename);
+		return -1;
 	}
-	sf_close(sf_ptr);
+	const long frames = (long)(Eval("return filelen(" + q + ")") * sr + 0.5);
+
+	if(channel > chans) channel = chans;
+	const long offsetFrames = (long)(offsetTime * sr);
+	if(offsetFrames >= frames)
+	{
+		object_error(m_obj, "Offset time is greater than size of audio file.");
+		return 1;
+	}
+	long sizeFrames = frames - offsetFrames;
+	if(sizeTime > 0.0f && (long)(sizeTime * sr) < sizeFrames) sizeFrames = (long)(sizeTime * sr);
+	const int width = channel > 0 ? 1 : chans;
+
+	char code[MAX_STRING_LENGTH];
+	if(!GetTable(num) || resize)
+	{
+		// Replace the table: a power of two plus the guard point, normalized.
+		const int size = nextPowOf2((int)(sizeFrames * width)) + 1;
+		snprintf(code, sizeof code, "itab ftgen %d, 0, %d, 1, %s, %f, 0, %d\nreturn itab",
+			num, size, q.c_str(), offsetTime, channel);
+		return Eval(code) == num && GetTable(num) ? 0 : 2;
+	}
+
+	// Fill the existing table raw: read into a scratch table, copy, free it.
+	long readFrames = sizeFrames;
+	if(readFrames * width > m_samples) readFrames = m_samples / width;
+	if(readFrames <= 0) return 0;
+	snprintf(code, sizeof code, "itab ftgen 0, 0, %ld, -1, %s, %f, 0, %d\nreturn itab",
+		readFrames * width, q.c_str(), offsetTime, channel);
+	const int scratch = (int)Eval(code);
+	cs_float *src = nullptr;
+	const int got = scratch > 0 ? csoundGetTable(m_csound, &src, scratch) : -1;
+	int result = 0;
+	if(got < 0 || !GetTable(num))
+	{
+		object_error(m_obj, "Reading audio data from %s failed.", filename);
+		result = 2;
+	}
+	else
+	{
+		memset(m_data, 0, sizeof(cs_float) * m_samples);
+		memcpy(m_data, src, sizeof(cs_float) * std::min<long>(got, m_samples));
+	}
+	if(scratch > 0)
+	{
+		snprintf(code, sizeof code, "ftfree %d, 0", scratch);
+		Eval(code);
+	}
 	return result;
 }
 
 int CsoundTable::WriteBufferTilde(t_symbol *bufferSymbol, int num, int targetChannel, float offsetTime, float sizeTime)
 {
-	int i, tmp, offsetFrames, offsetSamples, sizeFrames;
-	float *buffer = NULL;
-	t_buffer *b = NULL;   // Pointer to a MSP buffer~ obje
-	static t_symbol *ps_buffer = NULL;
-	static bool firstTime = true;
-	long saveinuse;
-	MYFLT csoundSR = csoundGetSr(m_csound);
-	
-	if(firstTime)
-	{
-		firstTime = false;
-		ps_buffer = gensym("buffer~");
-	}
-	
-	// Get a pointer to the buffer~ object with name bufferSymbol.
-	if(!((b = (t_buffer *)(bufferSymbol->s_thing)) && ob_sym(b) == ps_buffer && b->b_valid == true))
+	BufferLock b(m_obj, bufferSymbol);
+	if(!b.ok())
 	{
 		object_error(m_obj, "No buffer~ with name \"%s\" exists.", bufferSymbol->s_name);
 		return -1;
 	}
-	
-	// Get a pointer to the Csound table corresponding to num.	
-	if(!GetTable(num)) 
+	if(!GetTable(num))
 	{
 		object_error(m_obj, "Csound table #%d does not exist.", num);
 		return -1;
 	}
-	
-	// Mark the buffer~ as "in use".
-	saveinuse = b->b_inuse;
-	b->b_inuse = true;
-	buffer = b->b_samples;
-	
-	if(targetChannel < 0 || targetChannel > b->b_nchans)
+	const long nch = b.channels();
+	if(targetChannel < 0 || targetChannel > nch)
 	{
 		object_error(m_obj, "buffer~ object %s doesn't have a channel #%d.", bufferSymbol->s_name, targetChannel);
-		b->b_inuse = saveinuse;
 		return -1;
 	}
-	
-	// If offsetTime or sizeTime is positive, then they are in seconds.  Otherwise, they are in frames.
-	
-	if(offsetTime >= 0) offsetFrames = (float)((MYFLT)offsetTime * csoundSR);
-	else                offsetFrames = (int)-offsetTime;
-	
-	if(sizeTime >= 0) sizeFrames = (float)((MYFLT)sizeTime * csoundSR);
-	else              sizeFrames = (int)-sizeTime;	
-	
-	if(offsetFrames >= m_frames) 
+
+	const double sr = csoundGetSr(m_csound);
+	const long width = targetChannel == 0 ? nch : 1;  // table holds all channels interleaved, or one
+	const long tableFrames = m_samples / width;
+	const long offsetFrames = to_frames(offsetTime, sr);
+	long sizeFrames = to_frames(sizeTime, sr);
+	if(offsetFrames >= tableFrames)
 	{
 		object_error(m_obj, "Offset time is greater than size of Csound table #%d.", num);
-		b->b_inuse = saveinuse;
 		return 1;
 	}
-	
-	if(targetChannel == 0)
-	{	// Copying all channels. Assume that the Csound table has the same # of 
-		// channels as the buffer~.
-		m_channels = b->b_nchans;
-		m_frames = m_samples / m_channels;
-	}
-	else
-	{
-		m_channels = 1;
-		m_frames = m_samples;
-	}
-	
-	offsetSamples = offsetFrames * m_channels;
+	if(sizeFrames == 0 || offsetFrames + sizeFrames > tableFrames) sizeFrames = tableFrames - offsetFrames;
+	if(sizeFrames > b.frames()) sizeFrames = b.frames();
 
-	if(sizeFrames == 0 || ((offsetFrames + sizeFrames) > m_frames))
-		// User didn't specify amount of frames to read.
-		// Read from offset to end of file.
-		sizeFrames = m_frames - offsetFrames; 
-
-	// If sizeFrames is greater than the # of frames in the target buffer~,
-	// then sizeFrames = target buffer~'s frame size.
-	if(sizeFrames > b->b_frames) sizeFrames = b->b_frames; 
-	
-	// Copy the audio data.
+	float *buf = b.samples();
 	if(targetChannel == 0)
-		for(i=0; i<(sizeFrames * b->b_nchans); i++)
-			buffer[i] = m_data[i + offsetSamples];
+		for(long i = 0; i < sizeFrames * nch; i++) buf[i] = (float)m_data[i + offsetFrames * nch];
 	else
-	{
-		tmp = targetChannel-1;
-		for(i=0; i<sizeFrames; i++)
-			buffer[i*b->b_nchans + tmp] = m_data[i + offsetFrames];
-	}
-	
-	b->b_inuse = saveinuse; // Release the buffer~ object.
+		for(long i = 0; i < sizeFrames; i++) buf[i * nch + targetChannel - 1] = (float)m_data[i + offsetFrames];
+	b.dirty();
 	return 0;
 }
 
-
 int CsoundTable::ReadBufferTilde(t_symbol *bufferSymbol, int num, int sourceChannel, int resize, float offsetTime, float sizeTime)
 {
-	char eventStr[MAX_EVENT_MESSAGE_SIZE];
-	int offsetFrames, sizeFrames;
-	int i, size, tmp;
-	float *buffer = NULL;
-	t_buffer *b = NULL; // Pointer to a MSP buffer~ obje
-	static t_symbol *ps_buffer = NULL;
-	static bool firstTime = true;
-	long saveinuse;
-	
-	if(firstTime)
-	{
-		firstTime = false;
-		ps_buffer = gensym("buffer~");
-	}
-	
-	// Get a pointer to the buffer~ object with name bufferSymbol.
-	if(!((b = (t_buffer *)(bufferSymbol->s_thing)) && ob_sym(b) == ps_buffer && b->b_valid == true))
+	BufferLock b(m_obj, bufferSymbol);
+	if(!b.ok())
 	{
 		object_error(m_obj, "No buffer~ with name \"%s\" exists.", bufferSymbol->s_name);
 		return -1;
 	}
-	
-	// Get a pointer to the Csound table corresponding to num.	
-	if(!GetTable(num))
-	{   // num doesn't exist.
-		saveinuse = b->b_inuse;
-		b->b_inuse = true;
-		buffer = b->b_samples;
-		if(sourceChannel > 0 && sourceChannel > b->b_nchans) sourceChannel = b->b_nchans;
-		if(sourceChannel > 0) size = b->b_frames;
-		else                  size = b->b_frames * b->b_nchans;
-		
-		// If offsetTime or sizeTime is positive, then they are in seconds.  Otherwise, they are in frames.
-		if(offsetTime >= 0)	offsetFrames = (int)(offsetTime * (float) b->b_sr);
-		else                offsetFrames = (int)-offsetTime;
-		if(offsetFrames >= b->b_frames) 
-		{
-			object_error(m_obj, "Offset time is greater than size of buffer~ %s.", bufferSymbol->s_name);
-			b->b_inuse = saveinuse;
-			return 1;
-		}
-		
-		if(sizeTime == 0.0f) 
-			// User didn't specify amount of frames to read.  Read from offset to end of file.
-			sizeFrames = b->b_frames - offsetFrames; 
-		else if(sizeTime < 0.0f)
-		{
-			sizeFrames = (int)-sizeTime; // sizeTime is < 0.  User specified amount of frames to read. 
-			if((offsetFrames + sizeFrames) > b->b_frames)
-				// Too many frames, read from offset to end of file.
-				sizeFrames = b->b_frames - offsetFrames;
-		}
-		else if(sizeTime > 0.0f)
-		{
-			// User has specified the amount of frames to read in seconds.
-			// If necessary, change sizeFrames so that (offsetFrames + sizeFrames) <= sf.frames.
-			sizeFrames = (int)(sizeTime * (float) b->b_sr);
-			if((offsetFrames + sizeFrames) > b->b_frames)
-				sizeFrames = b->b_frames - offsetFrames;
-		}
-		
-		// Get next power of two greater than the total # of frames to read.
-		if(sourceChannel > 0) m_samples = sizeFrames;
-		else                  m_samples = sizeFrames * b->b_nchans;
-		m_samples = nextPowOf2(m_samples) + 1; // Add guard point for interpolating opcodes.
-		
-		snprintf(eventStr, MAX_EVENT_MESSAGE_SIZE-1, "f %d 0 %d 7 0 %d 0", num, m_samples, m_samples);
-		csoundInputMessage(m_csound, eventStr);
-		csoundPerformKsmps(m_csound); // We need to process one k-cycle to force table creation now.
-		
-		// num should exist now; let's get a pointer to it.
-		if(GetTable(num))
-		{
-			// Let's copy the audio data into the Csound table.
-			if(sourceChannel == 0) 
-			{
-				// Copy all channels as interleaved data.
-				tmp = offsetFrames * b->b_nchans;
-				for(i=0; i<(sizeFrames * b->b_nchans); i++) m_data[i] = buffer[i+tmp]; 
-			}
-			else
-			{
-				// Copy only the specified channel's data.
-				tmp = sourceChannel-1+(offsetFrames * b->b_nchans);
-				for(i=0; i<sizeFrames; i++) m_data[i] = buffer[i*b->b_nchans + tmp]; 
-			}
-		}
-		b->b_inuse = saveinuse;
-	}
-	else // num exists
-	{   
-		saveinuse = b->b_inuse;
-		b->b_inuse = true;
-		buffer = b->b_samples;
-		if(sourceChannel > 0 && sourceChannel > b->b_nchans) sourceChannel = b->b_nchans;
-		if(sourceChannel > 0) size = b->b_frames;
-		else                  size = b->b_frames * b->b_nchans;
-		
-		if(offsetTime >= 0)	offsetFrames = (int)(offsetTime * (float) b->b_sr);
-		else                offsetFrames = (int)-offsetTime;
-		if(offsetFrames >= b->b_frames) 
-		{
-			object_error(m_obj, "Offset time is greater than size of buffer~ %s.", bufferSymbol->s_name);
-			b->b_inuse = saveinuse;
-			return 1;
-		}
-		
-		if(sizeTime == 0.0f) 
-			// User didn't specify amount of frames to read.  Read from offset to end of file.
-			sizeFrames = b->b_frames - offsetFrames;
-		else if(sizeTime < 0.0f)
-		{
-			sizeFrames = (int)-sizeTime;
-			if((offsetFrames + sizeFrames) > b->b_frames)
-				sizeFrames = b->b_frames - offsetFrames;
-		}
-		else if(sizeTime > 0.0f) 
-		{
-			// User has specified the amount of frames to read in seconds.
-			// If necessary, change sizeFrames so that (offsetFrames + sizeFrames) <= sf.frames.
-			sizeFrames = (int)(sizeTime * (float) b->b_sr);
-			if((offsetFrames + sizeFrames) > b->b_frames)
-				sizeFrames = b->b_frames - offsetFrames;
-		}
-		
-		if(sourceChannel > 0) size = sizeFrames;
-		else                  size = sizeFrames * b->b_nchans;
-		
-		if(resize)
-		{
-			// Replace the table with one that is the same size as the amount of data we want to copy.
-			size = nextPowOf2(size) + 1; 
-			snprintf(eventStr, MAX_EVENT_MESSAGE_SIZE-1, "f %d 0 %d 7 0 %d 0", num, size, size);
-			csoundInputMessage(m_csound, eventStr);
-			csoundPerformKsmps(m_csound); // We need to process one k-cycle to force table replacement now.
-			
-			// num has been replaced; let's get a pointer to the new table.
-			if(!GetTable(num)) { b->b_inuse = saveinuse; return 2; }
-		}
-		else if(size > m_samples)
-		{
-			size = m_samples;
-			if(sourceChannel > 0) sizeFrames = m_samples;
-			else                  sizeFrames = m_samples / b->b_nchans;
-		}
+	const long nch = b.channels(), frames = b.frames();
+	if(sourceChannel < 0) sourceChannel = 0;
+	if(sourceChannel > nch) sourceChannel = (int)nch;
 
-		// Let's copy the audio data into the Csound table.
-		if(sourceChannel == 0) 
-		{
-			// Copy all channels as interleaved data.
-			tmp = offsetFrames * b->b_nchans;
-			for(i=0; i<(sizeFrames * b->b_nchans); i++) m_data[i] = buffer[i+tmp]; 
-		}
-		else
-		{
-			// Copy only the specified channel's data.
-			tmp = sourceChannel-1+(offsetFrames * b->b_nchans);
-			for(i=0; i<sizeFrames; i++) m_data[i] = buffer[i*b->b_nchans + tmp]; 
-		}
-		b->b_inuse = saveinuse;
+	const long offsetFrames = to_frames(offsetTime, b.sr());
+	if(offsetFrames >= frames)
+	{
+		object_error(m_obj, "Offset time is greater than size of buffer~ %s.", bufferSymbol->s_name);
+		return 1;
 	}
+	long sizeFrames = to_frames(sizeTime, b.sr());
+	if(sizeFrames == 0 || offsetFrames + sizeFrames > frames) sizeFrames = frames - offsetFrames;
+	const long width = sourceChannel > 0 ? 1 : nch;
+
+	if(!GetTable(num) || resize)
+	{
+		const int size = nextPowOf2((int)(sizeFrames * width)) + 1;
+		char code[256];
+		snprintf(code, sizeof code, "itab ftgen %d, 0, %d, -7, 0, %d, 0\nreturn itab", num, size, size);
+		if(Eval(code) != num || !GetTable(num))
+		{
+			object_error(m_obj, "Could not create Csound table #%d.", num);
+			return 2;
+		}
+	}
+	if(sizeFrames * width > m_samples) sizeFrames = m_samples / width;
+
+	const float *buf = b.samples();
+	if(sourceChannel == 0)
+		for(long i = 0; i < sizeFrames * nch; i++) m_data[i] = buf[i + offsetFrames * nch];
+	else
+		for(long i = 0; i < sizeFrames; i++) m_data[i] = buf[(i + offsetFrames) * nch + sourceChannel - 1];
 	return 0;
 }
 
-int CsoundTable::Get(int num, int index, MYFLT *value)
+int CsoundTable::Get(int num, int index, cs_float *value)
 {
 	if(!GetTable(num)) return 1;
-	if(index < m_samples) 
-		*value = m_data[index];
-	else
-		return 2;
+	if(index < 0 || index >= m_samples) return 2;
+	*value = m_data[index];
 	return 0;
 }
 
-int CsoundTable::Set(int num, int index, MYFLT value)
-{	
+int CsoundTable::Set(int num, int index, cs_float value)
+{
 	if(!GetTable(num)) return 1;
-	if(index < m_samples) 
-		m_data[index] = value;
-	else
-		return 2;
+	if(index < 0 || index >= m_samples) return 2;
+	m_data[index] = value;
 	return 0;
 }

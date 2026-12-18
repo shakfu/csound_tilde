@@ -27,7 +27,7 @@
 #include "includes.h"
 #include "definitions.h"
 #include "Lock.h"
-#include <boost/ptr_container/ptr_deque.hpp>
+#include <deque>
 
 namespace dvx {
 
@@ -37,34 +37,27 @@ public:
 	enum { _NORMAL_MSG = 0, _WARNING_MSG, _ERROR_MSG };
 
 	message(int type, const std::string & s) : m_type(type), m_string(s) {}
-	message(int type, const char * s) : m_type(type), m_string(s) {}
-	~message() {}
 
 	int m_type;
 	std::string m_string;
 };
 
+/* Text queued from any thread and posted to the Max window from the main thread. */
 class message_buffer
 {
 	enum { _LIMIT = 100000 };
-	
+
 public:
-	message_buffer(t_object *o);
-	~message_buffer() {}
+	message_buffer(t_object *o) : m_obj(o), m_lock("message_buffer") {}
 
 	void add(int type, const std::string & s);
-	void add(int type, const char * s);
-	void addv(int type, const char * s, ... );
+	void addv(int type, const char * fmt, ... );
 	void post();
 
 private:
 	t_object *m_obj;
-	boost::ptr_deque<message> m_q;
+	std::deque<message> m_q;
 	DEFAULT_LOCK_TYPE m_lock;
-
-#ifdef _DEBUG
-	size_t m_largest_size; // Check this at end of debugging session to see if DEFAULT_CAPACITY is reasonable.
-#endif
 };
 
 } // namespace dvx

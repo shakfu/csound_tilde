@@ -15,71 +15,43 @@ A Max/MSP external for Csound.
 - This fork has the objective of converting the project to a Max Package structure, removing deprecated or obsolete code, and improving the build options for both macOS and Windows.
 
 
-## Current Differences
+## Csound 7
 
-**caveat**: tested only on macOS so far
+This branch builds csound~ against Csound 7. It also adds `csnd_code`, a
+Csound editor box. See `ChangeLog` (v2.0.0).
 
-- Makefile frontend for macOS builds
+Tested on macOS only. Max is needed to run the externals; `make test` runs without it.
 
-- Code fixes (see `source/project/csound_tilde/DEVNOTES.md`)
+## Build (macOS)
 
-- Conversion to Max Package
-
-- Build variants:
-
-    - **local** build: non-relocatable, dynamically linked to local csound library or framework
-
-    - **hybrid** build: relocatable with static csound + dynamic dependencies
-
-    - **release** build: relocatable 100% static build using vcpkg. Best for both macOS and Windows
-
-
-
-## Build Variants
-
-In increasing order of build times:
-
-
-variant    | linking  | relocatable   | pkg manager        | build time (x)
-:--------- | :------- | :-----------: | :----------------- | :--------------:
-local      | shared   | no            | local, homebrew    | 1x
-hybrid     | both     | yes           | source, homebrew   | 50x
-release    | static   | yes           | vcpkg              | 52x
-
-
-### Local Build
-
-The default build which dynamically links to the local installation of libcsnd
-
-Assumes dependencies are installed locally:
-
-- `brew install libsndfile boost`
-
-- Local installation of Csound in $HOME/Library/Frameworks (for macOS case)
-
+Requires Xcode, CMake 3.19+ and Python 3. Deployment target: macOS 12.
 
 ```bash
-make
+make setup   # first time: max-sdk-base submodule, link into Max 9 Packages
+make         # externals/csound~.mxo and externals/csnd_code.mxo
+make test    # unit tests
 ```
 
-###  Relocatable Hybrid Build
+`make` runs `source/scripts/vendor_csound7.py` once. The script downloads the
+Csound 7.0.0 macOS release, checks its SHA-256 and stages the framework in
+`vendor/`. The build embeds the framework in `csound~.mxo`, so a Csound
+install is not needed. It also leaves any Csound 6 install untouched.
 
-Assumes dependencies are installed locally:
-
-- `brew install libsndfile boost`
-
-```
-make hybrid
-```
-
-### Relocatable Release Build
-
-Use vcpkg to download all dependencies which are all built statically.
+After a Csound upgrade, regenerate csnd_code's opcode list:
 
 ```bash
-
-make release
-
+python3 source/scripts/gen_csound_opcodes.py
 ```
 
+## Build (Windows)
 
+Untested. Install Csound 7, then configure with
+`-DCSOUND_ROOT="C:/Program Files/Csound7_x64"` (the default).
+
+## Objects
+
+- `csound~`: Csound 7 in an MSP object. See `help/csound~/csound~.maxhelp`. The
+  "live coding" tab covers the `orc`, `score`, `csd` and `evalcode` messages.
+
+- `csnd_code`: an editor box. It sends `orc`, `score` or `csd` to csound~. See
+  `help/csnd_code/csnd_code.maxhelp`.

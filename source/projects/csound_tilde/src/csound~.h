@@ -32,46 +32,39 @@ namespace dvx { class CsoundObject; }
 typedef struct _csound
 {
 	t_pxobject l_obj;
-	t_object*  m_obj;         // Pointer to this (cast as t_object*).
+	t_object*  m_obj;         // this, as a t_object*
 
-	dvx::CsoundObject * cso; // Pointer to CsoundObject partner (think of it as an extension to t_csound).
+	dvx::CsoundObject * cso;  // the C++ half of this object
 
-	long sr;					  // MSP sample rate.
-	float one_div_sr;		  // 1 / current MSP sample rate.
-	long vectorSize;			  // The current MSP vector size.
-	long numPerformArgs;		  // Used to keep track of # of args sent to our csound_perform() method.
-	void *compiled_bang_outlet; // When a csd or orc/sco is successfully compiled, a bang is sent out this outlet.
-	void *done_bang_outlet;   // Whenever a Csound performances finishes, a bang is sent out this outlet.
-	void *midi_outlet;		  // An outlet for MIDI data output from Csound.
-	void *message_outlet;	  // An outlet for Csound outvalue lists.
-	float **in, **out;		  // Array of pointers to MSP input/output vectors.
-   	double **in64, **out64;		  // Array of pointers to MSP input/output vectors.
-	void *outputClock;		  // When set, calls csound_outputClockCallback().
-	void *msgClock;           // When set, calls csound_msgClockCallback().
-	t_atom atomList[4];		  // Pre-allocated atomList[] for sending rsidx messages.
+	long sr;                  // MSP sample rate
+	long vectorSize;          // MSP vector size
+	void *compiled_bang_outlet; // bang: compiled successfully
+	void *done_bang_outlet;   // bang: performance finished
+	void *midi_outlet;        // MIDI bytes from Csound
+	void *message_outlet;     // channel values and replies
+	void *outputClock;        // runs csound_outputClockCallback()
+	void *msgClock;           // runs csound_msgClockCallback()
+	t_atom atomList[4];       // preallocated rsidx reply
 
-	// Max5 Attributes:
-
-	t_symbol *args;           // The arguments to a "csound" command.
-	long autostart;            // If true, compile Csound upon csound~ instance creation.
-	long bypass;			      // If true, then copy audio input to output without performing Csound.
-	long evenlyDivisible;	  // True if ksmps evenly divides Max vector size.
-	long input;                // If true, control messages will be processed.
-	long matchMaxSR;           // If true, Csound orchestra will be auto-recompiled to match Max sr.
-	long outputClockInterval;     // The ms interval for outputClock.
-	long messageOutputEnabled; // If true, then Csound messages will be output to the Max window.
-	long output;               // If true, output control messages will be sent.
-	long numInSignals;         // The # of input vectors for our external.
-	long numOutSignals;	      // The # of output vectors for our external.
-	long numInOutSignals;	  // The # of input/output vectors for our external. May not be consistent with numInSignals and numOutSignals.
-	long outputOverdrive;      // If true, then output values from Csound will be output immediately
-							  // (rather than at CSOUND_CLOCK_INTERVAL ms intervals).
-	long scale;                // Not used. This is here so that we can add the @scale attribute (to prevent error messages).
-	
+	// Attributes
+	t_symbol *args;           // arguments of a "csound" message
+	long autostart;           // compile when the object is created
+	long bypass;              // pass audio through without performing Csound
+	long evenlyDivisible;     // ksmps divides the Max vector size (no latency)
+	long input;               // accept control messages
+	long matchMaxSR;          // recompile so Csound's sr matches Max's
+	long outputClockInterval; // ms between control message outputs
+	long messageOutputEnabled; // post Csound output to the Max window
+	long output;              // send control messages
+	long numInSignals;
+	long numOutSignals;
+	long numInOutSignals;
+	long outputOverdrive;     // send control messages from the audio thread at once
+	long scale;               // deprecated; kept so @scale in old patches does not error
 } t_csound;
 
-t_int *csound_perform(t_int *w);
-void csound_dsp(t_csound *x, t_signal **sp, short *count);
+void csound_perform64(t_csound *x, t_object *dsp64, double **ins, long numins, double **outs,
+	long numouts, long sampleframes, long flags, void *userparam);
 void csound_dsp64(t_csound *x, t_object *dsp64, short *count, double samplerate, long maxvectorsize, long flags);
 void csound_int(t_csound *x, long n);
 void csound_float(t_csound *x, double f);
@@ -83,9 +76,9 @@ void csound_event(t_csound *x, t_symbol *s, short argc, t_atom *argv);
 void *csound_new(t_symbol *s, short argc, t_atom *argv);
 void csound_free(t_csound *x);
 void csound_assist(t_csound *x, void *b, long m, long a, char *s);
-void csound_dblclick(t_csound *x); // Call csound_open().
-void csound_open(t_csound *x); // Open the current csd or orc/sco file(s).
-void csound_csound(t_csound *x, t_symbol *s, short ac, t_atom *av); // Assemble csound argument list.
+void csound_dblclick(t_csound *x);
+void csound_open(t_csound *x);  // open the csd or orc/sco in the text editor
+void csound_csound(t_csound *x, t_symbol *s, short ac, t_atom *av);
 void csound_start(t_csound *x);
 void csound_startDeferred(t_csound *x);
 void csound_stop(t_csound *x);
@@ -106,51 +99,37 @@ void csound_message(t_csound *x, long n);
 void csound_sfdir(t_csound *x, t_symbol *s);
 void SetEnvironment(t_csound *x, const char *path);
 
-// Write a recorded sequence to file.
+// Sequencer files.
 void csound_write(t_csound *x, t_symbol *s, short argc, t_atom *argv);
 void csound_writeDeferred(t_csound *x, t_symbol *s, short argc, t_atom *argv);
-
-// Read a recorded sequence from file.
 void csound_read(t_csound *x, t_symbol *s, short argc, t_atom *argv);
 void csound_readDeferred(t_csound *x, t_symbol *s, short argc, t_atom *argv);
-
-// Change playback tempo of recorded sequence.
 void csound_tempo(t_csound *x, double f);
 
-// Load an audio file into a Csound table.
+// Tables.
 void csound_loadsamp(t_csound *x, t_symbol *s, short argc, t_atom *argv);
-
-// Read a single sample from a Csound table.
 void csound_rsidx(t_csound *x, t_symbol *s, short argc, t_atom *argv);
-
-// Write a single sample into a Csound table.
 void csound_wsidx(t_csound *x, t_symbol *s, short argc, t_atom *argv);
-
-// Read a Csound table into an MSP [buffer~].
 void csound_readbuf(t_csound *x, t_symbol *s, short argc, t_atom *argv);
-
-// Load an MSP [buffer~] into a Csound table.
 void csound_writebuf(t_csound *x, t_symbol *s, short argc, t_atom *argv);
 
-// Run a command line command.
+// Live coding (Csound 7).
+void csound_orc(t_csound *x, t_symbol *s, long argc, t_atom *argv);
+void csound_evalcode(t_csound *x, t_symbol *s, long argc, t_atom *argv);
+void csound_csd(t_csound *x, t_symbol *s, long argc, t_atom *argv);
+void csound_score(t_csound *x, t_symbol *s, long argc, t_atom *argv);
+
+// Run a shell command.
 void csound_run(t_csound *x, t_symbol *s, short argc, t_atom *argv);
 
 t_max_err csound_i_set(t_csound *x, void *attr, long ac, t_atom *av);
-
 t_max_err csound_o_set(t_csound *x, void *attr, long ac, t_atom *av);
-
 t_max_err csound_io_set(t_csound *x, void *attr, long ac, t_atom *av);
-
 t_max_err csound_autostart_set(t_csound *x, void *attr, long ac, t_atom *av);
-
 t_max_err csound_bypass_set(t_csound *x, void *attr, long ac, t_atom *av);
-
 t_max_err csound_input_set(t_csound *x, void *attr, long ac, t_atom *av);
-
 t_max_err csound_output_set(t_csound *x, void *attr, long ac, t_atom *av);
-
 t_max_err csound_overdrive_set(t_csound *x, void *attr, long ac, t_atom *av);
-
 t_max_err csound_scale_set(t_csound *x, void *attr, long ac, t_atom *av);
 
 #endif // _CSOUND_TILDE_H

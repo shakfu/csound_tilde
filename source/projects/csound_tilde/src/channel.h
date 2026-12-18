@@ -21,173 +21,101 @@
     Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA
 */
 
+#ifndef _CHANNEL_H
+#define _CHANNEL_H
+
 #include "includes.h"
 #include "definitions.h"
 #include "csound.h"
 #include "Lock.h"
-#include "memory.h"
 #include "atom_buffer.h"
+#include <map>
+#include <vector>
 
-#ifndef _CHANNEL_H
-#define _CHANNEL_H
-
-// using namespace std;
-extern int MaxChannelStringLength;
 typedef enum { IN_ = 0, OUT_ = 1 } Direction;
 
 namespace dvx {
 
-class Sequencer;
-
+/* One named Csound bus channel (control or string) and its last known value.
+   m_ptr points into Csound (cs_float* or STRINGDAT*) while compiled, else null. */
 class ChannelObject
 {
-	friend class ChannelGroup;
-	friend class Sequencer;
-
 public:
-	~ChannelObject() {}
+	ChannelObject(CSOUND *csound, const std::string & name, int type);
 
-	bool operator<(const ChannelObject& e) const { return m_name < e.m_name; }
-	bool operator>(const ChannelObject& e) const { return m_name > e.m_name; }
-	bool operator<=(const ChannelObject& e) const { return m_name <= e.m_name; }
-	bool operator>=(const ChannelObject& e) const { return m_name >= e.m_name; }
-	bool operator==(const ChannelObject& e) const { return m_name == e.m_name; }
+	bool IsControlChannel() const { return (m_type & CSOUND_CHANNEL_TYPE_MASK) == CSOUND_CONTROL_CHANNEL; }
+	bool IsStringChannel() const { return (m_type & CSOUND_CHANNEL_TYPE_MASK) == CSOUND_STRING_CHANNEL; }
 
-	bool IsInputChannel() const;
-	bool IsOutputChannel() const;
-	bool IsControlChannel() const;            
-	bool IsStringChannel() const;
+	void SetVal(cs_float val);              // m_value and, if bound, the Csound channel
+	void SetStringVal(const std::string & s); // m_str_value and, if bound, the Csound channel
+	const char * CsoundString() const;     // bound string channel's text, else null
 
-	// Set m_value (and csoundChanPtr if it's not NULL) to val.
-	void SetVal(MYFLT val);
-
-	// Get m_value.
-	inline MYFLT GetVal() const { return m_value; }                    
-	
-	// Set the string stored at m_csoundChanPtr = str.
-	void SetStringVal(const char *str);
-
-	// Set m_str = string stored at m_csoundChanPtr.
-	void GetStringVal();
-
-	// Make m_value and m_csoundChanPtr (or m_str_value and m_csoundChanPtr) consistent.
+	// IN_: copy our value into Csound. OUT_: copy Csound's value into ours.
 	void SyncVal(Direction d);
 
-private:
-	// Hide ctors, and assignment to prevent messing up ChannelGroup state.
-	ChannelObject() {}
-	ChannelObject(CSOUND* csound, const char *name, int type);
-	ChannelObject(const ChannelObject & other) {}
-	ChannelObject & operator=(const ChannelObject & other) { return *this; }
+	CSOUND *m_csound;
+	std::string m_name;
+	int m_type;              // CSOUND_*_CHANNEL | CSOUND_INPUT/OUTPUT_CHANNEL
+	cs_float m_value;
+	std::string m_str_value;
+	bool m_dirty;            // value changed since last output
+	void *m_ptr;
+	t_symbol *m_sym;         // gensym(m_name), cached
+};
 
-	// Change the name of this ChannelObject.
-	void SetName(const char *str);
-  CSOUND *m_csound;
-  std::string m_name;           // The name of this channel.
-  int m_type;		   // Bitwise or of Csound channel types.
-  MYFLT m_value;          // If type & CSOUND_CONTROL_CHANNEL, then values is stored here.
-  std::string m_str_value;      // If type & CSOUND_STRING_CHANNEL, then string will be stored here.
-  bool m_dirty;          // Determines whether or not *csoundChanPtr should be set to m_value.
-  MYFLT *m_csoundChanPtr; // A pointer to the actual Csound channel.
-  t_symbol *m_sym;           // Since gensym() is expensive, store symbol version of m_name here.
-
-}; // class ChannelObject
-
-
+/* The channels csound~ reads (IN_) or writes (OUT_). Public members lock m_lock. */
 class ChannelGroup
 {
-	friend class Sequencer;
-
 public:
 	ChannelGroup(t_object *o, CSOUND *c, Direction d);
-	~ChannelGroup();
 
-	/* Clear each ChannelObject's Csound channel ptr.
-	   m_lock is locked during this function. */
+	/* Unbind every channel from Csound (before reset). */
 	void ClearPtrs();
 
-	/* Find a ChannelObject and set dest to ChannelObject's value. 
-	   If ChannelObject doesn't exist, set dest = 0.0 and return false.
-	   m_lock is locked during this function. */
-	bool GetVal(const char *name, MYFLT *dest);
+	/* dest = value of control channel `name`; 0 and false if there is none. */
+	bool GetVal(const char *name, cs_float *dest);
 
-	/* Create ChannelObjects for every channel returned from csoundListChannels().
-	   If a channel is declared inside an instr (but not with chn_k), then instr must be 
-	   active for 1 k-cycle in order to be in the list returned by csoundListChannels().
-	   For each ChannelObject co in m_channels, retrieve its corresponding Csound channel ptr
-	   and store it in co->m_csoundChanPtr.  Caller is responsible for checking that m_csound
-	   is compiled and the performance has not finished.
-	   m_lock is locked during this function. */
+	/* Same for a string channel; false if there is none. */
+	bool GetString(const char *name, std::string & dest);
+
+	/* Bind every channel Csound lists and every channel we hold.
+	   Call only while compiled and performing. */
 	void GetPtrs();
 
-	/* Finds or create a ChannelObject with name and sets it's value.
-	   Returns true on success.
-       m_lock is locked during this function. */
-	bool SetVal(const char *name, int type, MYFLT val);
-
-	/* Finds or create a ChannelObject with name and sets it's string.
-	   Returns true on success.
-       m_lock is locked during this function. */
+	/* Find or create channel `name` and set its value (bound or not). */
+	bool SetVal(const char *name, int type, cs_float val);
 	bool SetVal(const char *name, int type, const char *str);
 
-	/* Finds or create a ChannelObject with name and sets to val.
-	   Will try to obtain a Csound channel ptr for ChannelObject.
-	   If Csound channel ptr is obtained, Csound channel is set to val as well.
-	   Returns true on success (even if Csound channel was not found/created).
-	   Caller must take care to call this only if Csound instance is compiled
-	   and performance is not finished.
-	   m_lock is locked during this function. */
-	bool SetValAndSync(const char *name, int type, MYFLT val);
-
-	/* Finds or creates a ChannelObject with name and sets to str.
-	   Will try to obtain a Csound channel ptr for ChannelObject.
-	   If Csound channel ptr is obtained, Csound channel is set to str as well.
-	   Returns true on success (even if Csound channel was not found/created).
-	   Caller must take care to call this only if Csound instance is compiled
-	   and performance is not finished.
-	   m_lock is locked during this function. */
+	/* As SetVal, binding the channel to Csound first. Call only while compiled. */
+	bool SetValAndSync(const char *name, int type, cs_float val);
 	bool SetValAndSync(const char *name, int type, const char *str);
 
-	/* These enums are used by ProcessDirtyChannels() to determine which
-	   atom_buffer to write to creating atoms for dirty channels.  Each
-	   thread that can call ProcessDirtyChannels() gets its own atom_buffer.
-	   If we used one atom_buffer, we'd have to protect it with locks. */
 	enum { AUDIO_THREAD, CLOCK_THREAD };
 
-	/* Create atom tuples for every dirty ChannelObject and add the tuples to atom_buffer.
-	   thread should be set to either AUDIO_THREAD or CLOCK_THREAD.
-	   Call SendDirtyChannels() afterwards.
-	   m_lock is locked during this function. */
+	/* Buffer (name, value) pairs for changed channels in this thread's atom_buffer,
+	   then send them with SendDirtyChannels(). */
 	void ProcessDirtyChannels(int thread);
+	void SendDirtyChannels(void *outlet, int thread);
 
-	void SendDirtyChannels(void * outlet, int thread);
-	
-	void PrintChannels(void * outlet);
+	/* Current values, for the sequencer's initial events. */
+	std::vector<ChannelObject> Snapshot();
 
 private:
-	ChannelGroup() {} // Hide default ctor.
-	ChannelGroup(const ChannelGroup & other) {} // Hide copy.
-	ChannelGroup & operator=(const ChannelGroup & other) { return *this; } // Hide assignment.
+	ChannelGroup(const ChannelGroup &) = delete;
+	ChannelGroup & operator=(const ChannelGroup &) = delete;
 
-	/* Find and return ChannelObject if it exists.  If not, create and return it.
-	   Not protected. */
-	ChannelObject* FindCreateChannel(CSOUND *csound, const char *name, int type);
+	ChannelObject* FindCreateChannel(const char *name, int type); // not locked
+	ChannelObject* FindChannel(const char *name);                 // not locked
+	void Bind(ChannelObject & co);                                // not locked
 
-	/* Find and return ChannelObject if it exists.  If not, return NULL.
-	   Not thread safe. Keep it that way, because this function is used by other
-	   Not protected. */
-	ChannelObject* FindChannel(const char *name);
-
-	boost::ptr_set<ChannelObject> m_channels;
-	Direction m_direction;    // Determines whether this is an input or output ChannelGroup.
-	t_object *m_obj;          // Used when calling object_post() or object_error().
-	CSOUND *m_csound;         // Pointer to parent CsoundObject's CSOUND instance.
-	DEFAULT_LOCK_TYPE m_lock; // All public member functions lock/unlock this lock.
-	ChannelObject m_cmp_co;   // Used for comparison purposes only (allocated once for efficiency);
-	atom_buffer m_audio_thread_atom_buffer; // Used when sending dirty output control channel messages in audio thread.
-	atom_buffer m_clock_thread_atom_buffer; // Used when sending dirty output control channel messages in clock thread.
-
-}; // class ChannelGroup
+	std::map<std::string, ChannelObject> m_channels;
+	Direction m_direction;
+	t_object *m_obj;
+	CSOUND *m_csound;
+	DEFAULT_LOCK_TYPE m_lock;
+	atom_buffer m_audio_thread_atom_buffer;
+	atom_buffer m_clock_thread_atom_buffer;
+};
 
 } // namespace dvx
 

@@ -43,8 +43,5 @@ inline void MemoryFree(void *ptr)
 	free(ptr);
 }
 
-// Write len bytes from src to buffer at count offset.  If needed, grow buffer and
-// update bufferSize variable.
-int BufferWrite(csbyte **buffer, const void *src, int len, int *count, int *bufferSize);
 
 #endif // _MEMORY_H

@@ -39,8 +39,10 @@ Args::Args(t_object *o) :
 	m_renderingToFile(false),
 	m_orcPath(), m_scoPath(), m_csdPath()
 {
-	m_list.push_back("-g"); // Just in case "start" is received before any "csound" message.
-	memset(m_array,0,MAX_ARGS);
+	// Without a "csound" message, "start" runs Csound in live mode with these flags.
+	m_list = { "csound", "-g", "-+rtmidi=null", "-M0" };
+	m_argListValid = true;
+	memset(m_array, 0, sizeof m_array);
 }
 
 Args::~Args()
@@ -138,6 +140,7 @@ void Args::SetCsoundArguments(short argc, const t_atom *argv, const std::string 
 		m_argListValid = true;
 		m_renderingToFile = false;
 		m_csdInPath = false;
+		m_csdPath.clear(); m_orcPath.clear(); m_scoPath.clear();
 		m_list.clear(); // Clear previous csound command.
 		m_list.push_back("csound");
 
@@ -274,6 +277,11 @@ char** Args::GetArray()
 
 		for(it = m_list.begin(); it != m_list.end(); it++)
 		{
+			if(m_array_size == MAX_ARGS)
+			{
+				object_error(m_obj, "More than %d csound arguments; the rest are dropped.", MAX_ARGS);
+				break;
+			}
 			m_array[m_array_size] = strdup(it->c_str());
 			if(NULL == m_array[m_array_size])
 			{
@@ -299,4 +307,11 @@ std::string Args::GetArgumentsAsString()
 	}
 
 	return stream.str();
+}
+
+bool Args::HasOption(const char *prefix) const
+{
+	for(const std::string & a : m_list)
+		if(a.compare(0, strlen(prefix), prefix) == 0) return true;
+	return false;
 }

@@ -2,10 +2,9 @@ cmake_minimum_required(VERSION 3.19)
 
 string(REGEX REPLACE "(.*)/" "" THIS_FOLDER_NAME "${CMAKE_CURRENT_SOURCE_DIR}")
 project(${THIS_FOLDER_NAME})
+enable_testing()
 
 option(BUILD_UNIVERSAL "Build Universal Externals for macOS")
-option(BUILD_HYBRID "Build relocatable hybrid macOS bundle")
-option(BUILD_RELEASE "Build relocatable static macos bundle using vcpkg")
 
 # use ccache if available
 find_program(CCACHE_PROGRAM ccache)
@@ -31,15 +30,6 @@ if (APPLE)
         message("CMAKE_OSX_ARCHITECTURES set to ${CMAKE_OSX_ARCHITECTURES}")
     endif()
 
-    # if homebrew is available get prefix
-    execute_process(
-        COMMAND brew --prefix
-        OUTPUT_VARIABLE HOMEBREW_PREFIX
-        OUTPUT_STRIP_TRAILING_WHITESPACE
-    )
-    if(DEFINED HOMEBREW_PREFIX)
-        set(HAS_HOMEBREW 1)
-    endif()
 endif()
 
 MACRO(SUBDIRLIST result curdir)

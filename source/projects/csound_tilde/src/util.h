@@ -37,10 +37,6 @@ void change_directory(t_object *o, const char *path);
 void to_lower(char *str);
 void to_lower(std::string & str);
 
-// Reverses size bytes in src.
-void reverseBytes(csbyte *b, int size);
-
-void reverseNumber(csbyte *b, int size, bool reverse);
 
 int nextPowOf2(int n);
 int isPowOf2(int n);

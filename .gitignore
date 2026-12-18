@@ -33,3 +33,6 @@ support/*
 sysbuild
 tmp
 
+
+# Csound 7 framework, staged by source/scripts/vendor_csound7.py
+vendor

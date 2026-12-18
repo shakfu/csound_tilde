@@ -26,29 +26,23 @@
 
 #include "max_headers.h"
 
-#define PHOENIX_LIMIT 6 // Have to set > 5 for boost 1.44.0.beta1.
-#ifdef MACOSX
-	#undef check
-#endif
-#include <boost/scoped_ptr.hpp>
-#include <boost/ptr_container/ptr_set.hpp>
-#include <boost/ptr_container/ptr_map.hpp>
-
 #include <assert.h>
 #include <math.h>
 #include <string.h>
-#include <string>
 #include <stdlib.h>
 #include <stdio.h>
 #include <stdarg.h>
+#include <memory>
+#include <string>
 
 #include "eksepshun.h"
 
 #ifdef _WINDOWS
 	#pragma warning(disable : 4996) // disable deprecated functions
-	#pragma warning(disable : 4142) // disable benign redefinition warnings
 	#include <direct.h>
 	#include <malloc.h>
+#else
+	#include <unistd.h>
 #endif
 
 #endif // _INCLUDES_H

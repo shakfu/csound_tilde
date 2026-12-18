@@ -20,3 +20,47 @@ v1.1.2
 * Project is moved out of the Csound core and into its own repository
 
 * Azure pipelines CI added
+
+
+v2.0.0
+======
+
+* Csound 7 (breaking: Csound 6 is no longer supported). macOS builds embed the Csound 7.0.0 framework in
+csound~.mxo, so no Csound install is needed. `make` downloads and
+verifies it (source/scripts/vendor_csound7.py). Windows links a
+Csound 7 install at CSOUND_ROOT; it is untested.
+
+* Live mode: a csound~ with no csd, orc or sco argument starts an
+empty engine on the first `orc`, `score`, `csd` or `evalcode`
+message. It uses Max's sample rate, ksmps 32, nchnls from the box,
+and 0dbfs 1. Every existing message and attribute is kept.
+
+* New messages compile text into the running engine. `orc <code>` and
+`csd <text>` compile code. `score <events>` sends score events.
+`evalcode <code>` replies `evalcode <value>` from the message outlet.
+
+* New object csnd_code: a Csound editor box with tree-sitter
+highlighting, completion of the Csound 7 opcodes, and block
+indentation. It sends `orc`, `score` or `csd` to csound~
+(help/csnd_code/csnd_code.maxhelp).
+
+* Deprecated: `@scale`, `@start` and `noscale` now warn.
+
+* Boost and libsndfile are removed. loadsamp reads sound files through
+Csound's GEN01.
+
+* Fixed: string channels were bound as control channels. String
+invalue/outvalue now work.
+
+* Fixed: the bypass attribute did not bypass Csound.
+
+* Fixed: MIDI CC events recorded channel 0.
+
+* Fixed: input and output audio used one stride, which broke when
+nchnls_i differed from nchnls.
+
+* Fixed: binary sequence files could overflow on read. String events
+were saved without their channel name.
+
+* `make test` runs unit tests for the sequence files, the Csound 7
+calls csound~ makes, and csnd_code.

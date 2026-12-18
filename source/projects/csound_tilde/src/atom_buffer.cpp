@@ -44,7 +44,7 @@ bool atom_buffer::add(int n)
 bool atom_buffer::add(double d)
 {	
 	if(full()) return false;
-	atom_setfloat(&m_buffer[m_size++], (float)d);
+	atom_setfloat(&m_buffer[m_size++], d);
 	return true;
 }
 

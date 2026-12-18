@@ -21,173 +21,50 @@
     Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA
 */
 
-#include "includes.h"
-#include "definitions.h"
-#include <pthread.h>
-
-#ifdef _WINDOWS
-#include <Windows.h>
-#include <malloc.h>
-#elif MACOSX
-#include <libkern/OSAtomic.h>
-#endif
-
 #ifndef _LOCK_H
 #define _LOCK_H
 
-#ifdef _WINDOWS
-	#define DEFAULT_LOCK_TYPE dvx::spinlock
-#elif MACOSX
-	#define DEFAULT_LOCK_TYPE dvx::spinlock
-#endif
+#include <mutex>
 
 namespace dvx {
 
-class abstract_lock
+/* A non-recursive mutex. The name is kept for call sites that label locks. */
+class Lock
 {
 public:
-	abstract_lock(char *name = NULL);
-	virtual ~abstract_lock() {}
+	explicit Lock(const char * = nullptr) {}
+	Lock(const Lock &) = delete;
+	Lock & operator=(const Lock &) = delete;
 
-	void setName(char *name);
-	virtual void lock(char *context = NULL) = 0;
-//	virtual void trylock(char *context = NULL) = 0;
-	virtual void unlock(char *context = NULL) = 0;
+	void lock() { m_mutex.lock(); }
+	void unlock() { m_mutex.unlock(); }
 
-protected:
-	// Hide copy ctor, and assignment operator.
-	abstract_lock(const abstract_lock & other) {}
-	abstract_lock & operator=(const abstract_lock & other) { return *this; }
-
-#ifdef _DEBUG
-	void log_lock(char *context);
-	void log_unlock(char *context);
-#endif
-
-	enum { MAXI_STR_LEN = 128 };
-
-	char m_name[MAXI_STR_LEN];
-	bool m_locked;
-	char m_context[MAXI_STR_LEN];
-	DWORD m_thread_id;
-};
-
-// Uses pthread mutex.
-class plock : public abstract_lock
-{
-public:
-	plock(char *name = NULL);
-	~plock();
-	void lock(char *context = NULL);
-	void trylock(char *context = NULL);
-	void unlock(char *context = NULL);
 private:
-	plock(const plock & other) {}
-	plock & operator=(const plock & other) { return *this; }
-
-	pthread_mutex_t m_mutex;
+	std::mutex m_mutex;
 };
 
-#ifdef MACOSX
-// Uses Mac OSAtomic type OSSpinLock.
-class spinlock : public abstract_lock
-{
-public:
-	spinlock(char *name = NULL);
-	~spinlock();
-	void lock(char *context = NULL);
-	void trylock(char *context = NULL);
-	void unlock(char *context = NULL);
-private:
-	spinlock(const spinlock & other) {}
-	spinlock & operator=(const spinlock & other) { return *this; }
-	
-	OSSpinLock m_slock;
-};
-#endif
-
-#ifdef _WINDOWS
-
-// Uses Windows InterlockedCompareExchange() and InterlockedExchange().
-class spinlock : public abstract_lock
-{
-public:
-	spinlock(char *name = NULL);
-	~spinlock();
-	void lock(char *context = NULL);
-//	void trylock(char *context = NULL);
-	void unlock(char *context = NULL);
-private:
-	spinlock(const spinlock & other) {}
-	spinlock & operator=(const spinlock & other) { return *this; }
-
-	/* According to MSDN, all arguments to InterlockedCompareExchange() must occur on 32-bit boundary.
-	   Otherwise, spinlock will behave unpredictably.  So, we have pointers to long integers
-	   and we allocate with _aligned_malloc() and deallocate with _aligned_free().
-	*/
-	LONG * m_long;
-	LONG * m_0;
-	LONG * m_1;
-};
-
-// Uses pthread spinlocks (only available on Windows).
-class pspinlock : public abstract_lock
-{
-public:
-	pspinlock(char *name = NULL);
-	~pspinlock();
-	void lock(char *context = NULL);
-	void unlock(char *context = NULL);
-private:
-	pspinlock(const pspinlock & other) {}
-	pspinlock & operator=(const pspinlock & other) { return *this; }
-
-	pthread_spinlock_t m_spinlock;
-};
-
-// Uses Windows critical section and InitializeCriticalSectionAndSpinCount() to emulate spinlock.
-class wspinlock : public abstract_lock
-{
-public:
-	wspinlock(char *name = NULL);
-	~wspinlock();
-	void lock(char *context = NULL);
-	void unlock(char *context = NULL);
-private:
-	enum { MAX_SPIN_COUNT = 4000 }; // Used for WIN_CRITICAL_SECTION.
-
-	wspinlock(const wspinlock & other) {}
-	wspinlock & operator=(const wspinlock & other) { return *this; }
-
-	CRITICAL_SECTION m_critical_section;
-};
-
-#endif // _WINDOWS	
-
+/* Locks `lock` for its lifetime when `doIt` is true. */
 class ScopedLock
 {
 public:
-	ScopedLock(abstract_lock &lock, bool doIt = true) : m_lock(&lock), m_doIt(doIt)
-	{ 
-		if(m_doIt)
-			m_lock->lock(NULL);
-	}
-	ScopedLock(abstract_lock &lock, char *context, bool doIt = true) : m_lock(&lock), m_doIt(doIt)
-	{ 
-		if(m_doIt)
-			m_lock->lock(context);
+	ScopedLock(Lock &lock, bool doIt = true) : m_lock(lock), m_doIt(doIt)
+	{
+		if(m_doIt) m_lock.lock();
 	}
 	~ScopedLock()
 	{
-		if(m_doIt)
-			m_lock->unlock();
+		if(m_doIt) m_lock.unlock();
 	}
+	ScopedLock(const ScopedLock &) = delete;
+	ScopedLock & operator=(const ScopedLock &) = delete;
 
-protected:
-	abstract_lock *m_lock;
+private:
+	Lock &m_lock;
 	bool m_doIt;
 };
 
 } // namespace dvx
 
-#endif
+#define DEFAULT_LOCK_TYPE dvx::Lock
+
+#endif // _LOCK_H

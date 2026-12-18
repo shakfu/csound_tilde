@@ -26,7 +26,7 @@
 #include <iostream>
 #include <fstream>
 #include <string>
-#include <boost/ptr_container/ptr_list.hpp>
+#include <list>
 
 #ifndef _PATCH_SCRIPTER_H
 #define _PATCH_SCRIPTER_H
@@ -103,7 +103,7 @@ private:
 	t_object *m_subpatcher; // The patcher where new objects will be created.
 	ChannelGroup & m_cg;
 	t_rectex m_prev_rect;
-	boost::ptr_list<Element> m_elements;
+	std::list<Element> m_elements;
 	t_atom m_connect_msg[4];
 };
 

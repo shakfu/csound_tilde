@@ -21,104 +21,96 @@
     Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA
 */
 
+#ifndef _CSOUND_OBJECT_H
+#define _CSOUND_OBJECT_H
+
 #include "includes.h"
 #include "definitions.h"
 #include "Args.h"
 #include "csound.h"
 #include "channel.h"
-#include "CsoundTable.h"
 #include "message_buffer.h"
 #include "midi.h"
 #include "PatchScripter.h"
 #include "sequencer.h"
-#include <boost/scoped_ptr.hpp>
+#include <atomic>
+#include <thread>
 
 typedef struct _csound t_csound;
-using boost::scoped_ptr;
 
 namespace dvx {
 
-/* Think of CsoundObject as an extension of t_csound. Almost everything in CsoundObject is
-   public in order to minimize barriers between t_csound and CsoundObject. */
-
+/* The Csound side of a csound~ box. Members are public: t_csound and CsoundObject
+   are one object split across C and C++. m_lock serializes every Csound API call
+   with the audio thread. */
 class CsoundObject
 {
 public:
 	enum { COMPILATION_FAILURE = 0, COMPILATION_SUCCESS = 1, COMPILATION_SUCCESS_MISMATCHED_SR = 2 };
 
-public:
 	CsoundObject(t_csound *partner);
 	~CsoundObject();
 
-	void Compile();         // Compile the Csound orchestra. Do not post directly in here. Use m_msg_buf.
-	void Perform();         // Perform Csound (must be run in audio thread).
-   	void Perform64();         // Perform Csound (must be run in audio thread).
+	void Compile();  // (re)start Csound from m_args; recompiles once if sr must match Max
+	void Perform64(double **ins, long numins, double **outs, long numouts, long frames); // audio thread
 	void Rewind();
 	void SetCsoundArguments(short argc, const t_atom *argv);
-	void SetCurDir();       // Set cur dir to m_path. If m_path empty, use m_defaultPath.
-	void Stop();            // Stop the Csound performance.
+	void SetCurDir();  // m_path, else the patcher's folder
+	void Stop();
+
+	/* Live coding, while running. Each returns false and posts why on failure. */
+	bool CompileOrc(const std::string & code);
+	bool EvalCode(const std::string & code, cs_float & result);
+	bool CompileCsdText(const std::string & csd);
+	bool ScoreText(const std::string & score);
+
+	bool Running() const { return m_compiled && !m_performanceFinished; }
 
 private:
-	int Compile(bool lock); // The function that actually compiles the Csound orchestra.
-	                        // Do not post directly in here. Use m_msg_buf.
-	                        // Returns COMPILATION_SUCCESS on success.
-	                        // Returns COMPILATION_SUCCESS_MISMATCHED_SR on success (but with mismatched sr's).
-	                        // Returns COMPILATION_FAILURE on failure.
+	int Compile(bool lock);   // returns COMPILATION_*
+	void InstallCallbacks();  // csoundReset() clears some; call before every compile
+	void JoinRenderThread();
+	void RenderLoop();
+	bool CheckRunning(const char *what);
 
 public:
-	CSOUND *m_csound;		// Pointer to an instance of Csound.
-	t_csound *m_x;          // Pointer to parent t_csound object.
-	t_object *m_obj;        // Pointer to parent cast as t_object pointer.
+	CSOUND *m_csound;
+	t_csound *m_x;
+	t_object *m_obj;
 
-	DEFAULT_LOCK_TYPE m_lock;  // Protects this CsoundObject.
-	ChannelGroup m_iChanGroup; // Used to store input channel/value pairs.
-	ChannelGroup m_oChanGroup; // Used to store output channel/value pairs.
-	MidiBuffer m_midiBuffer;   // Contains a circular buffer for MIDI data bound for Csound.
-	Patcher::Scripter m_scripter; // Provides csd parsing and patcher scripting functionality.
-	Sequencer m_sequencer;     // Records/Plays sequences of Csound events, control messages, MIDI.
-	message_buffer m_msg_buf;  // Where Csound textual output is stored via messageCallback(). 
+	DEFAULT_LOCK_TYPE m_lock;
+	ChannelGroup m_iChanGroup;
+	ChannelGroup m_oChanGroup;
+	MidiBuffer m_midiBuffer;
+	Patcher::Scripter m_scripter;
+	Sequencer m_sequencer;
+	message_buffer m_msg_buf;
 
-	int m_sr;			       // Csound sample rate.
-	int m_chans;			   // # of Csound audio input/output channels.
-	int m_inChans;			   // Equal to lesser of m_x->numInSignals and m_chans.
-	int m_outChans;			   // Equal to lesser of m_x->numOutSignals and m_chans.
-	int m_ksmps;			   // Csound samples per k-cycle.
-	int m_in_index;			   // Sample index into Csound's input buffer (reset to zero when index == ksmps).
-	int m_out_index;		   // Sample index into Csound's output buffer.
-	MYFLT m_scale;			   // The scaling factor for MSP audio data that is going to Csound.
-	MYFLT m_oneDivScale;	   // The scaling factor for Csound audio data that is going to MSP.
-	volatile bool m_compiled;  // True if csoundCompile() returned true.
-	bool m_renderingToFile;    // True if we are rendering to a file (no real-time audio output).
-	volatile bool m_performanceFinished; // If true, Csound performance has finished.
-	
-	short m_defaultPathID;     // A Max path ID corresponding to m_defaultPath.
-	std::string m_defaultPath;      // Absolute path of the parent patch.
-	std::string m_path;             // User supplied current directory for relative paths.
+	int m_sr;                  // Csound sr
+	int m_inChans;             // Csound nchnls_i: spin frame width
+	int m_outChans;            // Csound nchnls: spout frame width
+	int m_ksmps;
+	int m_in_index;            // frame index into spin
+	int m_out_index;           // frame index into spout
+	cs_float m_scale;          // 0dbfs: Max -> Csound
+	cs_float m_oneDivScale;    // 1/0dbfs: Csound -> Max
+	std::atomic<bool> m_compiled;
+	std::atomic<bool> m_performanceFinished;
+	bool m_renderingToFile;    // -o names a file: a thread renders, not the audio thread
 
-	Args m_args;               // Maintains the csound argument list.
-	
-	DEFAULT_LOCK_TYPE m_textBufferLock; // Protects textBuffer.
-	scoped_ptr<char> m_textBuffer;      // Stores Csound text output.
+	short m_defaultPathID;
+	std::string m_defaultPath; // folder of the parent patcher
+	std::string m_path;        // set by "path"
 
-	void* m_renderThread;	        // Thread function used when Csound is rendering output to an audio file.
-	volatile bool m_renderThreadExists;	// true if renderThread references an existing thread.
+	Args m_args;
+
+	DEFAULT_LOCK_TYPE m_textLock; // guards m_textLine
+	std::string m_textLine;       // Csound output up to the next newline
+
+	std::thread m_renderThread;
+	std::atomic<bool> m_renderThreadExists;
 };
 
 } // namespace dvx
 
-// Used when the csound command contains an audio output file.
-uintptr_t CsoundObject_RenderThreadFunc(void *cso);
-
-// Csound callback functions.
-void inputValueCallback(CSOUND *csound, const char *name, void *val, const void*);
-void outputValueCallback(CSOUND *csound, const char *name, void *val, const void*);
-void messageCallback(CSOUND *csound, int attr, const char *format, va_list valist);
-
-// Csound MIDI callback functions.
-int midiInOpenCallback(CSOUND *csound, void **userData, const char *buf); 
-int midiInCloseCallback(CSOUND *csound, void *userData);
-int midiReadCallback(CSOUND *csound, void *userData, unsigned char *buf, int nbytes);
-int midiOutOpenCallback(CSOUND *csound, void **userData, const char *buf);
-int midiOutCloseCallback(CSOUND *csound, void *userData);
-int midiWriteCallback(CSOUND *csound, void *userData, const unsigned char *buf, int nbytes);
-
+#endif

@@ -29,7 +29,4 @@
 #include "ext_obex.h"
 #include "z_dsp.h"
 
-#undef nil // Avoid compilations errors related to boost::fusion.
-//#undef MAXCHAN
-
 #endif // _MAX_HEADERS_H
