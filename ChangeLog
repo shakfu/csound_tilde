@@ -142,3 +142,18 @@ so Xcode fell back to Debug; builds are now Release.
 * Removed: the Csound 6 build scripts (hybrid, release, vcpkg),
 the installers, taskfile.yml, the Azure CI config, buildWin64.ps1,
 CMakeLists.orig.cmake and WINNOTES.md.
+
+
+Unreleased
+==========
+
+* Command-line flags were found by substring, so file names matched them:
+`synth-osc.csd` contained `-o` and rendered to a file, and `drum-mix.csd`
+contained `-d` and lost the default `-g`. Matching the sample rate to Max
+removed every argument containing `-r` or `-k`, including `-+rtmidi=null`
+and files such as `drum-kit.csd`. Flags are now read by option structure
+(first letter of a short option, name of a long one), and csd/orc/sco
+files by suffix.
+
+* MIDI output called outlets from Csound's audio or render thread. The bytes
+now go through a queue that a Max clock empties on the scheduler thread.

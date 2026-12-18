@@ -22,6 +22,7 @@
 */
 
 #include "Args.h"
+#include "argscan.h"
 #include "util.h"
 #include <iostream>
 #include <sstream>
@@ -84,30 +85,8 @@ void Args::AddSRandKR(int sr, int ksmps)
 */
 void Args::RemoveSRandKR()
 {
-	std::list<std::string>::iterator it = m_list.begin(), it2;
-
 	m_synced = false;
-
-	while(it != m_list.end())
-	{
-		if(it->find("--sample-rate") != std::string::npos)
-			it = m_list.erase(it);
-		else if(it->find("--control-rate") != std::string::npos)
-			it = m_list.erase(it);
-		else if( (it->find("-r") != std::string::npos) || (it->find("-k") != std::string::npos) )
-		{
-			if(it->size() == 2)
-			{
-				it = m_list.erase(it);
-				if(it != m_list.end())
-					it = m_list.erase(it);
-			}
-			else
-				it = m_list.erase(it);
-		}
-		else
-			++it;
-	}
+	m_list = argscan::without_sr_kr(m_list);
 }
 
 void Args::ClearArray()
@@ -122,12 +101,6 @@ void Args::SetCsoundArguments(short argc, const t_atom *argv, const std::string 
 	int i;
 	char *str = NULL, tmp[MAX_STRING_LENGTH], tmp2[MAX_STRING_LENGTH];
 	std::string *strPtr = NULL;
-	bool rtmidi_flagPresent = false;
-	bool M_flagPresent = false;
-	bool d_flagPresent = false;
-	bool g_flagPresent = false;
-	bool F_flagPresent = false;
-	bool T_flagPresent = false;
 	bool isCSD = false, isORC = false, isSCO = false;
 	FILE *fp = NULL;
 
@@ -163,31 +136,12 @@ void Args::SetCsoundArguments(short argc, const t_atom *argv, const std::string 
 
 				if(isQuoted(tmp)) removeQuotes(tmp);
 				if(isAbsoluteMaxPath(tmp)) convertMaxPathToPosixPath(tmp, tmp, MAX_STRING_LENGTH);
-				if(strstr(tmp, "-+rtmidi")) rtmidi_flagPresent = true;
-				if(strstr(tmp, "-M")) M_flagPresent = true;
-				if(strstr(tmp, "-d")) d_flagPresent = true;
-				if(strstr(tmp, "-g")) g_flagPresent = true;
-				if(strstr(tmp, "-F")) F_flagPresent = true;
-				if(strstr(tmp, "-T")) T_flagPresent = true;
-				if(strstr(tmp, "-o"))
-				{
-					if(strlen(tmp) == 2)
-					{	// There's a space between "-o" and the name of the file.
-						if((i+1)<argc)
-						{
-							strncpy(tmp2, argv[i+1].a_w.w_sym->s_name, MAX_STRING_LENGTH-1);
-							if(!strstr(tmp2, "devaudio") && !strstr(tmp2, "dac")) m_renderingToFile = true;
-						}
-					}
-					else if(!strstr(tmp, "devaudio") && !strstr(tmp, "dac")) m_renderingToFile = true;
-				}
-
 				// If the current argument is a csd/orc/sco file, try to find it.
 				// If not found, use locatefile_extended() to find and extract absolute path.
-				isCSD = isORC = isSCO = false;
-				if(strstr(tmp, ".csd") || strstr(tmp, ".CSD")) isCSD = true;
-				else if(strstr(tmp, ".orc") || strstr(tmp, ".ORC")) isORC = true;
-				else if(strstr(tmp, ".sco") || strstr(tmp, ".SCO")) isSCO = true;
+				const argscan::FileKind kind = argscan::file_kind(tmp, m_list.back());
+				isCSD = kind == argscan::FileKind::Csd;
+				isORC = kind == argscan::FileKind::Orc;
+				isSCO = kind == argscan::FileKind::Sco;
 				if(!(isCSD || isORC || isSCO))
 					m_list.push_back(tmp); // Add current argument to args array.
 				else
@@ -248,17 +202,20 @@ void Args::SetCsoundArguments(short argc, const t_atom *argv, const std::string 
 			}
 		}
 
+		const argscan::Flags f = argscan::scan(Options());
+		m_renderingToFile = f.render;
+
 		// If neither -d or -g flag is present, then add -g.  Need either -d or -g to prevent crashing.
-		if(!d_flagPresent && !g_flagPresent) m_list.push_back("-g");
+		if(!f.d && !f.g) m_list.push_back("-g");
 
 		// If we're rendering to a file and -Fsomefilename is present and the -T flag is not present, add it.
-		if(m_renderingToFile && F_flagPresent && !T_flagPresent) m_list.push_back("-T");
+		if(m_renderingToFile && f.F && !f.T) m_list.push_back("-T");
 
 		// Need this so that MIDI input is enabled.  We are not going
 		// to let Csound accept MIDI data from MaxMSP; below we're going
 		// to set the midiReadCallback function pointer to our own function.
-		if(!rtmidi_flagPresent) m_list.push_back("-+rtmidi=null");
-		if(!M_flagPresent) m_list.push_back("-M0");
+		if(!f.rtmidi) m_list.push_back("-+rtmidi=null");
+		if(!f.M) m_list.push_back("-M0");
 	}
 	catch(std::exception & ex)
 	{

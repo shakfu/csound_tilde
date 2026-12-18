@@ -31,6 +31,7 @@
 #include "channel.h"
 #include "message_buffer.h"
 #include "midi.h"
+#include "midiout.h"
 #include "PatchScripter.h"
 #include "sequencer.h"
 #include <atomic>
@@ -82,6 +83,8 @@ public:
 	ChannelGroup m_iChanGroup;
 	ChannelGroup m_oChanGroup;
 	MidiBuffer m_midiBuffer;
+	MidiOutQueue m_midiOut;    // Csound's MIDI output until m_midiOutClock sends it
+	void *m_midiOutClock;
 	Patcher::Scripter m_scripter;
 	Sequencer m_sequencer;
 	message_buffer m_msg_buf;

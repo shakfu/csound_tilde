@@ -70,6 +70,17 @@ function events(tag, key) {
 	return r;
 }
 
+// True if a `later` event arrives after the first `first` event. Every start sends
+// "done" (the previous performance stops) before "compiled".
+function after(first, later) {
+	var seen = false;
+	for (var i = 0; i < inbox.length; i++) {
+		if (inbox[i].tag === first) seen = true;
+		else if (seen && inbox[i].tag === later) return true;
+	}
+	return false;
+}
+
 function last(tag, key) {
 	var r = events(tag, key);
 	return r.length ? r[r.length - 1] : null;
@@ -315,7 +326,7 @@ SUITES.tables = function () {
 	rsidx("loadsamp relative path", 7, 0, raw(0));
 	at(60, function () { send("cs", "wsidx", 7, 0, 0.5); send("cs", "loadsamp", 7, 1, "missing.wav"); });
 	rsidx("loadsamp missing file: table unchanged", 7, 0, 0.5);
-	at(60, function () { send("cs", "stop"); });
+	at(60, function () { clear(); send("cs", "stop"); });
 	at(300, function () { ok("stop: done bang", events("done").length > 0); });
 };
 
@@ -395,7 +406,7 @@ SUITES.sequencer = function () {
 	playback("binary", maxdir + "/out_seq.seq", 900, 150);
 	at(60, function () { send("cs", "tempo", 2); });
 	playback("tempo 2", maxdir + "/out_seq.json", 450, 120);
-	at(60, function () { send("cs", "tempo", 1); send("cs", "stop"); });
+	at(60, function () { send("cs", "tempo", 1); clear(); send("cs", "stop"); });
 	at(400, function () { ok("stop: done bang", events("done").length > 0); dsp(0); });
 };
 
@@ -409,7 +420,7 @@ SUITES.render = function () {
 	});
 	at(2000, function () {
 		ok("compiled", events("compiled").length > 0);
-		ok("done bang when the score ends", events("done").length > 0);
+		ok("done bang when the score ends", after("compiled", "done"));
 		new Buffer("cstest_render").send("replace", out);
 	});
 	at(500, function () {
@@ -419,6 +430,17 @@ SUITES.render = function () {
 		var peak = 0, v = n > 0 ? b.peek(1, 0, n) : [];
 		for (var i = 0; i < v.length; i++) peak = Math.max(peak, Math.abs(v[i]));
 		near("peak amplitude 0.5", peak, 0.5, 0.01);
+	});
+	// "-o" inside a file name is not the -o flag: this performs (DSP off: idle) instead of rendering.
+	at(60, function () {
+		clear();
+		send("cs", "csound", posixdir + "/fixtures/score-osc.csd");
+		send("cs", "start");
+	});
+	at(1500, function () {
+		ok("score-osc.csd compiles", events("compiled").length > 0);
+		ok("score-osc.csd is not rendered", !after("compiled", "done"));
+		send("cs", "stop");
 	});
 };
 

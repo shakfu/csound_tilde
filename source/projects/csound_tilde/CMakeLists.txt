@@ -75,7 +75,8 @@ if(APPLE)
 endif()
 
 # Max-independent unit tests: make test.
-add_executable(csound_tilde_tests tests/main.cpp tests/seqfile_test.cpp ${SRC_DIR}/seqfile.cpp)
+add_executable(csound_tilde_tests tests/main.cpp tests/seqfile_test.cpp tests/argscan_test.cpp
+    tests/midiout_test.cpp ${SRC_DIR}/seqfile.cpp ${SRC_DIR}/argscan.cpp)
 target_include_directories(csound_tilde_tests PRIVATE ${SRC_DIR})
 set_target_properties(csound_tilde_tests PROPERTIES
     CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON

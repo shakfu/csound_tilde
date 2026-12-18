@@ -40,6 +40,7 @@ static int32_t midiReadCallback(CSOUND *csound, void *userData, unsigned char *b
 static int32_t midiOutOpenCallback(CSOUND *, void **, const char *) { return 0; }
 static int32_t midiOutCloseCallback(CSOUND *, void *) { return 0; }
 static int32_t midiWriteCallback(CSOUND *csound, void *userData, const unsigned char *buf, int32_t nbytes);
+static void midiOutTick(CsoundObject *cso);
 
 /* invalue/outvalue pass a char buffer of this size for "S" channels. */
 static const size_t INVALUE_STRING_MAX = 256;
@@ -71,6 +72,7 @@ CsoundObject::CsoundObject(t_csound *partner) :
 	m_renderThreadExists(false)
 {
 	if(!m_csound) throw eksepshun("csoundCreate() failed.");
+	m_midiOutClock = clock_new(this, (method)midiOutTick);
 	InstallCallbacks();
 }
 
@@ -78,6 +80,8 @@ CsoundObject::~CsoundObject()
 {
 	JoinRenderThread();
 	csoundDestroy(m_csound);
+	clock_unset(m_midiOutClock); // after the last writer is gone
+	object_free(m_midiOutClock);
 	m_msg_buf.post();
 }
 
@@ -513,6 +517,18 @@ static int32_t midiReadCallback(CSOUND *csound, void *userData, unsigned char *b
 static int32_t midiWriteCallback(CSOUND *csound, void *userData, const unsigned char *buf, int32_t nbytes)
 {
 	CsoundObject *cso = (CsoundObject *) csoundGetHostData(csound);
-	for(int i = 0; i < nbytes; i++) outlet_int(cso->m_x->midi_outlet, (t_atom_long)buf[i]);
+	// Csound's thread may not call outlets: queue the bytes and send them from a clock.
+	if(!cso->m_midiOut.Push(buf, (size_t)nbytes))
+		cso->m_msg_buf.addv(message::_WARNING_MSG, "MIDI output queue full; %d bytes dropped.", (int)nbytes);
+	clock_delay(cso->m_midiOutClock, 0);
 	return nbytes;
+}
+
+/* Scheduler thread: send the queued MIDI bytes. */
+static void midiOutTick(CsoundObject *cso)
+{
+	uint8_t buf[256];
+	size_t n;
+	while((n = cso->m_midiOut.Pop(buf, sizeof buf)) > 0)
+		for(size_t i = 0; i < n; i++) outlet_int(cso->m_x->midi_outlet, (t_atom_long)buf[i]);
 }
