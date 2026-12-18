@@ -31,7 +31,7 @@
 #include "sequencer.h"
 #include "util.h"
 
-#define CSOUND_TILDE_VERSION "2.0.0"
+#define CSOUND_TILDE_VERSION "3.0.0"
 
 t_class *csound_class;
 
@@ -255,6 +255,7 @@ void csound_perform64(t_csound *x, t_object *dsp64, double **ins, long numins, d
 	{
 		const long chans = numins < numouts ? numins : numouts;
 		for(long i = 0; i < chans; i++) memcpy(outs[i], ins[i], sizeof(double) * sampleframes);
+		for(long i = chans; i < numouts; i++) memset(outs[i], 0, sizeof(double) * sampleframes); // no input to pass
 		return;
 	}
 

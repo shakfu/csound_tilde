@@ -411,7 +411,7 @@
                     "presentation": 1,
                     "presentation_linecount": 2,
                     "presentation_rect": [ 50.0, 33.0, 121.0, 74.0 ],
-                    "text": "csound~ 2.0.0 for Csound 7",
+                    "text": "csound~ 3.0.0 for Csound 7",
                     "textcolor": [ 0.93, 0.93, 0.97, 1.0 ],
                     "varname": "autohelp_top_title"
                 }

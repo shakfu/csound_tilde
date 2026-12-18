@@ -1,41 +1,198 @@
 # csound~
 
-A Max/MSP external for Csound.
+A Max package with two externals:
 
-## History
+- `csound~`: Csound 7 in an MSP object.
+- `csnd_code`: a Csound editor box that sends code to `csound~`.
 
-- This project was originally created by Matt Ingalls. 
+Version 3.0.0 is the Csound 7 release. `ChangeLog` lists every change from the
+Csound 6 version.
 
-- It was later maintained by Davis Pyon.  
+Tested on macOS 26 with Max 9.2.2. Windows builds are untested.
 
-- Steven Yi updated csound~ to work with Csound 6 and maintained it for a while within the main csound Git repository under the frontends/max\_csound\_tilde folder.
+## Requirements
 
-- The project folder and git history were exported (filtered) out and migrated to the current https://github.com/csound/csound_tilde repository.  
+- Max 9.
+- macOS 12 or later. Builds are for the host architecture; `-DBUILD_UNIVERSAL=ON` (untested) adds x86_64.
+- To build: Xcode, CMake 3.19+, Python 3.
 
-- This fork has the objective of converting the project to a Max Package structure, removing deprecated or obsolete code, and improving the build options for both macOS and Windows.
+No Csound install is needed on macOS: `csound~.mxo` embeds the Csound 7.0.0
+framework. An installed Csound 6 is neither used nor changed.
 
-
-## Csound 7
-
-This branch builds csound~ against Csound 7. It also adds `csnd_code`, a
-Csound editor box. See `ChangeLog` (v2.0.0).
-
-Tested on macOS only. Max is needed to run the externals; `make test` runs without it.
-
-## Build (macOS)
-
-Requires Xcode, CMake 3.19+ and Python 3. Deployment target: macOS 12.
+## Install
 
 ```bash
-make setup   # first time: max-sdk-base submodule, link into Max 9 Packages
-make         # externals/csound~.mxo and externals/csnd_code.mxo
-make test    # unit tests
+make setup   # max-sdk-base submodule; links this folder into ~/Documents/Max 9/Packages
+make         # builds externals/csound~.mxo and externals/csnd_code.mxo
 ```
 
-`make` runs `source/scripts/vendor_csound7.py` once. The script downloads the
-Csound 7.0.0 macOS release, checks its SHA-256 and stages the framework in
-`vendor/`. The build embeds the framework in `csound~.mxo`, so a Csound
-install is not needed. It also leaves any Csound 6 install untouched.
+Restart Max after a rebuild. Max keeps an external's code loaded for the whole session.
+
+## csound~
+
+```
+[csound~ @args "synth.csd -m0" @io 2]
+```
+
+The box takes Csound command arguments (`@args`, or a `csound` message) and
+the number of signal inlets and outlets. `bang` or `start` compiles and starts
+Csound.
+
+### Live mode
+
+Without a csd, orc or sco file, csound~ runs in live mode. The first `orc`,
+`score`, `csd`, `evalcode`, `bang` or `start` starts an empty Csound 7 engine
+with these defaults:
+
+| Option | Default |
+|-|-|
+| sample rate | Max's |
+| ksmps | 32 |
+| nchnls | signal outlets |
+| nchnls_i | signal inlets |
+| 0dbfs | 1 |
+
+Options in `@args` or a `csound` message override them. Then compile code into
+the running engine:
+
+```
+orc giRoot = 220
+score i1 0 2 1 0.2
+evalcode return giRoot * 2     -> evalcode 440. (message outlet)
+```
+
+Each message's arguments are joined with spaces into one line of Csound text.
+Commas split Max messages, so send code with commas from `csnd_code`.
+
+### Messages
+
+| Message | Arguments | Action |
+|-|-|-|
+| `bang`, `start` | | compile and start; recompile if running |
+| `stop` | | stop performance |
+| `reset` | | restart performance |
+| `rewind` | | rewind the score |
+| `csound` | Csound arguments | set the command line, e.g. `csound -m0 synth.csd` |
+| `orc` | code | compile orchestra code into the running engine |
+| `csd` | CSD text | compile a CSD into the running engine |
+| `score` | score lines | send score events |
+| `evalcode` | code | evaluate code; reply `evalcode <value>` |
+| `e`, `event` | score line | send one score event, e.g. `e i1 0 1` |
+| `c`, `control` | channel, value | set an input channel (number or symbol) |
+| `m`, `midi` | MIDI bytes | send MIDI to Csound |
+| `int` | byte | send one MIDI byte |
+| `loadsamp` | table, channel, file, [offset s], [length s] | read a sound file into a table; a negative table number replaces the table |
+| `readbuf` | table, channel, buffer~, [offset], [length] | copy a `buffer~` into a table |
+| `writebuf` | table, channel, buffer~, [offset], [length] | copy a table into a `buffer~` |
+| `rsidx` | table, index | reply `rsidx <table> <index> <value>` |
+| `wsidx` | table, index, value | write a table value |
+| `recordstart`, `recordstop` | | record events and MIDI |
+| `playstart`, `playstop` | | play the recording |
+| `read`, `write` | file (`.xml`, `.json` or binary) | load or save the recording |
+| `tempo` | factor | playback speed, 1 = recorded speed |
+| `path` | folder | set the current directory |
+| `sfdir` | folder | set SFDIR, SSDIR, SADIR, INCDIR |
+| `printout` | 0/1 | Csound messages in the Max window |
+| `parse` | [`tosub`] | create Max objects from scripting statements in the CSD |
+| `run` | command | run a shell command |
+| `open` | | open the csd (or orc and sco) in the default editor; also on double-click |
+| `restartclocks` | | restart the output clocks |
+
+In `loadsamp`, `readbuf` and `writebuf`, a positive offset or length is in
+seconds and a negative one is in sample frames.
+
+### Attributes
+
+| Attribute | Default | Meaning |
+|-|-|-|
+| `@args` | | Csound command arguments |
+| `@autostart` | 0 | compile and start on load |
+| `@bypass` | 0 | skip Csound; pass inputs to outputs, silence on extra outputs |
+| `@io`, `@i`, `@o` | 2 | signal inlets and outlets (box arguments only) |
+| `@input` | 1 | accept control messages |
+| `@output` | 1 | send output channel values |
+| `@interval` | 10 | output clock interval, ms |
+| `@overdrive` | 0 | send output values from the audio thread |
+| `@matchsr` | 1 | recompile when Csound's sample rate differs from Max's |
+| `@message` | 1 | Csound messages in the Max window |
+| `@nolatency` | read-only | 1 when ksmps divides Max's vector size |
+
+`@scale`, `@start` and the `noscale` argument are deprecated and print a warning.
+
+### Outlets
+
+From left: one per signal outlet, then:
+1. messages: output channels as `<name> <value>`, plus `evalcode` and `rsidx` replies;
+2. MIDI bytes;
+3. a bang when compilation succeeds;
+4. a bang when performance ends.
+
+Channels declared with `chn_k`/`chn_S` in the orchestra are bound to `c`
+messages and the message outlet. `invalue`/`outvalue` work for control and
+string channels.
+
+## csnd_code
+
+An editor box for Csound code. Its outlet goes to a `csound~` inlet.
+
+| Key | Action |
+|-|-|
+| Cmd-Return | send the document, or the selection |
+| Shift-Return | send the block under the caret |
+| Return | new line; `endin`, `endif`, `else`, `fi`, `od` line up with their block |
+| Tab / Shift-Tab | complete a word, keyword or opcode / outdent |
+| Cmd-Z / Cmd-Shift-Z | undo / redo |
+| right-click | save, or open a `.csd`, `.orc`, `.sco`, `.udo` or `.inc` file |
+
+Ctrl replaces Cmd on Windows. The messages `eval` and `evalblock` do the same as
+Cmd-Return and Shift-Return.
+
+What it sends:
+
+| Span | Message |
+|-|-|
+| document with `<CsoundSynthesizer>` | `csd <text>` |
+| any other document, an instr or opcode block, a line of orchestra | `orc <text>` |
+| a line in `<CsScore>` | `score <text>` |
+| a selection | `score` if it starts in `<CsScore>`, `csd` if it contains `<CsoundSynthesizer>`, else `orc` |
+
+Attributes: `@file`, `@autoload`, `@autowrite`, `@theme` (onedark, catppuccin,
+dracula, nord, gruvbox, monokai, solarized), `@fontsize`, `@tabwidth`,
+`@linenumbers`, `@titlebar`, `@wrap`, `@matchbrackets`, `@blink`,
+`@blinkduration`, `@completion`, `@autoclose`, `@readonly`, `@scrollspeed`, and
+one color per role (`@keywordcolor`, `@functioncolor`, `@variablecolor`,
+`@pfieldcolor`, ...). The text is saved in the patcher.
+
+Highlighting uses a tree-sitter grammar for Csound. Completion offers the
+document's words, Csound keywords and the 1494 opcodes of Csound 7.0.0.
+
+## Help
+
+- `help/csound~/csound~.maxhelp`: one tab per topic. The "live coding" tab covers `orc`, `score`, `csd` and `evalcode`.
+- `help/csnd_code/csnd_code.maxhelp`: the editor, its keys and attributes.
+- `examples/`: patches with their CSDs.
+
+## Build and test
+
+```bash
+make          # externals; downloads Csound 7 into vendor/ the first time
+make test     # unit tests
+make vendor   # only download and stage Csound 7
+make clean    # remove build/
+```
+
+`source/scripts/vendor_csound7.py` downloads the Csound 7.0.0 macOS release and
+checks its SHA-256. It stages `vendor/CsoundLib64.framework` and drops the
+plugins that need macOS 26. The build copies the framework into
+`csound~.mxo/Contents/Frameworks` and signs the bundle ad hoc.
+
+`make test` runs three suites without Max:
+
+- `csound_tilde_tests`: sequence files (binary, JSON, XML).
+- `csound7_tests`: the Csound 7 calls csound~ makes, against the vendored
+  framework; every help and example CSD must compile.
+- `csnd_code_tests`: editor, layout, completion, highlighting, indentation and
+  eval spans.
 
 After a Csound upgrade, regenerate csnd_code's opcode list:
 
@@ -43,15 +200,32 @@ After a Csound upgrade, regenerate csnd_code's opcode list:
 python3 source/scripts/gen_csound_opcodes.py
 ```
 
-## Build (Windows)
-
-Untested. Install Csound 7, then configure with
+Windows: install Csound 7, then configure with
 `-DCSOUND_ROOT="C:/Program Files/Csound7_x64"` (the default).
 
-## Objects
+## Layout
 
-- `csound~`: Csound 7 in an MSP object. See `help/csound~/csound~.maxhelp`. The
-  "live coding" tab covers the `orc`, `score`, `csd` and `evalcode` messages.
+```
+source/projects/csound_tilde/   csound~ (src/, tests/)
+source/projects/csnd_code/      csnd_code (core/, platform/, tests/, thirdparty/)
+source/scripts/                 vendor_csound7.py, gen_csound_opcodes.py
+help/, examples/                Max help and example patches
+vendor/                         Csound 7 framework (generated, ignored by git)
+```
 
-- `csnd_code`: an editor box. It sends `orc`, `score` or `csd` to csound~. See
-  `help/csnd_code/csnd_code.maxhelp`.
+## License
+
+- csound~: LGPL-3.0 (`LICENSE.TXT`).
+- csnd_code and its tree-sitter grammar: MIT (`source/projects/csnd_code/LICENSE.md`).
+
+## History
+
+- This project was originally created by Matt Ingalls.
+
+- It was later maintained by Davis Pyon.
+
+- Steven Yi updated csound~ to work with Csound 6 and maintained it for a while within the main csound Git repository under the frontends/max\_csound\_tilde folder.
+
+- The project folder and git history were exported (filtered) out and migrated to the current https://github.com/csound/csound_tilde repository.
+
+- This fork converts the project to a Max package, removes obsolete code, and moves it to Csound 7 (3.0.0).

@@ -2,7 +2,8 @@
 
 The Csound grammar for `csnd_code`. `grammar.js` comes from
 `~/projects/personal/ssp/external/tree-sitter-csound`, which took it from
-[psnd](https://github.com/shakfu/psnd) at `bbf5f236`.
+[psnd](https://github.com/shakfu/psnd) at `bbf5f236`. This copy is MIT (`LICENSE`); its
+author wrote the psnd and ssp copies alone.
 
 It is a token grammar. `source_file` is a flat token sequence, so the tree has no
 `instr` blocks. `csnd_syntax.cpp` derives blocks and CSD sections from the tokens.
