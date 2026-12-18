@@ -65,4 +65,4 @@ reset: clean-externals clean-build
 setup:
 	git submodule init
 	git submodule update
-	ln -s $(shell pwd) "$(HOME)/Documents/Max 8/Packages/$(shell basename `pwd`)"
+	ln -s $(shell pwd) "$(HOME)/Documents/Max 9/Packages/$(shell basename `pwd`)"
