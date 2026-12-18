@@ -26,7 +26,8 @@ make setup   # max-sdk-base submodule; links this folder into ~/Documents/Max 9/
 make         # builds externals/csound~.mxo and externals/csnd_code.mxo
 ```
 
-Restart Max after a rebuild. Max keeps an external's code loaded for the whole session.
+Restart Max after a rebuild. Max keeps an external's code loaded for the whole
+session and indexes `externals/` only at launch.
 
 ## csound~
 
@@ -98,8 +99,8 @@ Commas split Max messages, so send code with commas from `csnd_code`.
 | `open` | | open the csd (or orc and sco) in the default editor; also on double-click |
 | `restartclocks` | | restart the output clocks |
 
-In `loadsamp`, `readbuf` and `writebuf`, a positive offset or length is in
-seconds and a negative one is in sample frames.
+Offsets and lengths are in seconds. In `readbuf` and `writebuf`, a negative
+value counts sample frames.
 
 ### Attributes
 
@@ -194,6 +195,19 @@ plugins that need macOS 26. The build copies the framework into
 - `csnd_code_tests`: editor, layout, completion, highlighting, indentation and
   eval spans.
 
+`patchers/tests/` covers what needs Max. Each `test_<suite>.maxpat` runs on
+load and writes `PASS`/`FAIL` lines to the Max window and to
+`out_<suite>.log` beside it. Open one at a time: `audio`, `sequencer` and
+`editor` turn DSP on and off.
+
+| Patch | Checks |
+|-|-|
+| `test_audio` | signal inlets and outlets, channels, score events, MIDI in and out, bypass, stop |
+| `test_tables` | `wsidx`, `rsidx`, `readbuf`, `writebuf`, `loadsamp` (DSP off) |
+| `test_sequencer` | record, write and read json, xml and binary, play, `tempo` |
+| `test_render` | `-o` render of a csd, read back into a `buffer~` (DSP off) |
+| `test_editor` | csnd_code spans into csound~; a checklist for the UI |
+
 After a Csound upgrade, regenerate csnd_code's opcode list:
 
 ```bash
@@ -210,6 +224,7 @@ source/projects/csound_tilde/   csound~ (src/, tests/)
 source/projects/csnd_code/      csnd_code (core/, platform/, tests/, thirdparty/)
 source/scripts/                 vendor_csound7.py, gen_csound_opcodes.py
 help/, examples/                Max help and example patches
+patchers/tests/                 Max test patches, cstest.js, fixtures/
 vendor/                         Csound 7 framework (generated, ignored by git)
 ```
 

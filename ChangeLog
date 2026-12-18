@@ -104,6 +104,8 @@ without their channel name.
 
 * Rendering to a file (`-o out.wav`) produced no file. The render flag
 was never set, so Csound always used host audio and ran from Max's DSP.
+A render now keeps the csd's sample rate; `@matchsr` applies only to
+performance from Max's DSP.
 
 * readbuf and writebuf locked a temporary that unlocked at once
 (`ScopedLock(lock)` without a name).
@@ -112,6 +114,9 @@ was never set, so Csound always used host audio and ran from Max's DSP.
 message corrupted the output.
 
 * The argument list had no bound; more than MAX_ARGS arguments overran it.
+
+* The `midi` message was dropped whenever DSP was on, so it never reached
+a performing Csound. It now follows the `int` check: Csound must be running.
 
 Help and tests
 --------------
@@ -122,6 +127,10 @@ Help and tests
 * `make test` runs three suites without Max. They cover the sequence
 files, the Csound 7 calls csound~ makes, and csnd_code. Every help and
 example CSD must compile under Csound 7.
+
+* patchers/tests/ holds self-checking Max patches for what needs Max:
+audio, bypass, channels, MIDI, tables, the sequencer, rendering and
+csnd_code's spans.
 
 Build
 -----

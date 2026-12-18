@@ -205,7 +205,8 @@ int CsoundObject::Compile(bool lock)
 	m_sr = (int)csoundGetSr(m_csound);
 	m_sequencer.SetSR(m_sr);
 
-	if(m_x->sr != m_sr)
+	// A render to file keeps the csd's sr: Max does not drive it.
+	if(m_x->sr != m_sr && !m_renderingToFile)
 	{
 		result = COMPILATION_SUCCESS_MISMATCHED_SR;
 		if(!m_x->matchMaxSR && m_x->messageOutputEnabled)

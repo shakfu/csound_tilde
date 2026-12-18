@@ -357,7 +357,7 @@ void csound_midi(t_csound *x, t_symbol *s, short argc, t_atom *argv)
 	int i;
 	csbyte buffer[MAX_MIDI_MESSAGE_SIZE];
 
-	if(x->bypass || sys_getdspstate()) return;
+	if(x->bypass || !x->cso->Running()) return;
 	if(argc == 0 || argc > MAX_MIDI_MESSAGE_SIZE) return;
 	for(i=0; i<argc; i++)
 	{
