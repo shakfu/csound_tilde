@@ -3,7 +3,7 @@
 
 #include "csnd_syntax.h"
 
-#include "core/words.h"
+#include "mxcode/core/palette.h"
 
 #include <tree_sitter/api.h>
 
@@ -13,30 +13,44 @@
 
 extern "C" const TSLanguage *tree_sitter_csound(void);
 
-namespace csc {
+using namespace mxc;
 
-const char *token_type_name(TokenType t) {
-	static const char *const names[TokenTypeCount] = {
-		"default", "keyword", "builtin", "function", "variable", "directive", "string",
-		"escape",  "number",  "pfield",  "comment",  "bracket",  "operator"};
-	return (t >= 0 && t < TokenTypeCount) ? names[t] : "?";
-}
+namespace csndc {
 
-const char *eval_kind_name(EvalKind k) {
-	switch (k) {
-	case EvalKind::Score: return "score";
-	case EvalKind::Csd: return "csd";
+const char *eval_kind_name(int kind) {
+	switch (kind) {
+	case EvalScore: return "score";
+	case EvalCsd: return "csd";
 	default: return "orc";
 	}
 }
 
-/* --- lifecycle and parsing ----------------------------------------------- */
+const std::vector<std::string> &csound_keywords() {
+	static const std::vector<std::string> v = {
+		"cigoto", "do", "else", "elseif", "endif", "endin", "endop", "endstruct", "enduntil", "endwhile",
+		"fi", "goto", "if", "igoto", "init", "instr", "ithen", "kgoto", "kthen", "ksmps", "nchnls",
+		"nchnls_i", "od", "opcode", "sr", "struct", "then", "tigoto", "until", "while", "xin", "xout",
+		"0dbfs", "A4"};
+	return v;
+}
 
-Syntax::Syntax() {
+/* Sorted (ASCII). Generated from Csound 7 by csound_tilde's gen_csound_opcodes.py. */
+const std::vector<std::string> &csound_opcodes() {
+	static const std::vector<std::string> v = {
+#include "vocab/csound_opcodes.inc"
+	};
+	return v;
+}
+
+bool is_opcode(const std::string &name) {
+	const std::vector<std::string> &v = csound_opcodes();
+	return std::binary_search(v.begin(), v.end(), name);
+}
+
+/* --- parsing and analysis ------------------------------------------------- */
+
+CsndSyntax::CsndSyntax() : TsSyntax(tree_sitter_csound(), nullptr) {
 	const TSLanguage *lang = tree_sitter_csound();
-	mParser = ts_parser_new();
-	ts_parser_set_language(mParser, lang);
-
 	static const struct {
 		const char *name;
 		Kind kind;
@@ -72,82 +86,17 @@ Syntax::Syntax() {
 			if (!std::strcmp(name, e.name))
 				mSymbolKind[s] = e.kind;
 	}
-	line_index();
 	analyse();
 }
 
-Syntax::~Syntax() {
-	if (mTree)
-		ts_tree_delete(mTree);
-	ts_parser_delete(mParser);
+void CsndSyntax::update(const std::string &text, int revision) {
+	TsSyntax::update(text, revision);
+	if (mAnalysed != parses())
+		analyse();
 }
-
-void Syntax::line_index() {
-	mLineStarts.assign(1, 0);
-	for (size_t i = 0; i < mText.size(); ++i)
-		if (mText[i] == '\n')
-			mLineStarts.push_back((int)i + 1);
-	mLineTokens.assign(mLineStarts.size(), std::vector<Token>());
-	mLineValid.assign(mLineStarts.size(), false);
-}
-
-int Syntax::line_of(int offset) const {
-	auto it = std::upper_bound(mLineStarts.begin(), mLineStarts.end(), offset);
-	return (int)(it - mLineStarts.begin()) - 1;
-}
-
-int Syntax::line_end(int line) const {
-	return line + 1 < line_count() ? mLineStarts[(size_t)line + 1] - 1 : (int)mText.size();
-}
-
-static TSPoint point_of(const std::vector<int> &starts, int offset) {
-	auto it = std::upper_bound(starts.begin(), starts.end(), offset);
-	const int row = (int)(it - starts.begin()) - 1;
-	return TSPoint{(uint32_t)row, (uint32_t)(offset - starts[(size_t)row])};
-}
-
-void Syntax::update(const std::string &text, int revision) {
-	if (mTree && revision == mRevision)
-		return;
-	mRevision = revision;
-	if (mTree && text == mText)
-		return;
-
-	if (mTree) {
-		/* The edit is the span where old and new differ. */
-		const size_t n0 = mText.size(), n1 = text.size(), lim = std::min(n0, n1);
-		size_t p = 0;
-		while (p < lim && mText[p] == text[p])
-			++p;
-		size_t s = 0;
-		while (s < lim - p && mText[n0 - 1 - s] == text[n1 - 1 - s])
-			++s;
-		TSInputEdit e;
-		e.start_byte = (uint32_t)p;
-		e.old_end_byte = (uint32_t)(n0 - s);
-		e.new_end_byte = (uint32_t)(n1 - s);
-		e.start_point = point_of(mLineStarts, (int)p);
-		e.old_end_point = point_of(mLineStarts, (int)(n0 - s));
-		mText = text;
-		line_index();
-		e.new_end_point = point_of(mLineStarts, (int)(n1 - s));
-		ts_tree_edit(mTree, &e);
-	} else {
-		mText = text;
-		line_index();
-	}
-	TSTree *t = ts_parser_parse_string(mParser, mTree, mText.data(), (uint32_t)mText.size());
-	if (mTree)
-		ts_tree_delete(mTree);
-	mTree = t;
-	++mParses;
-	analyse();
-}
-
-bool Syntax::has_error() const { return mTree && ts_node_has_error(ts_tree_root_node(mTree)); }
 
 /* Known tokens become leaves; anything else (an ERROR node) is walked into. */
-void Syntax::collect(const void *p) {
+void CsndSyntax::collect(const void *p) {
 	const TSNode node = *(const TSNode *)p;
 	const uint32_t count = ts_node_child_count(node);
 	for (uint32_t i = 0; i < count; ++i) {
@@ -179,30 +128,34 @@ static bool one_of(const std::string &s, std::initializer_list<const char *> wor
 	return false;
 }
 
-void Syntax::analyse() {
+void CsndSyntax::analyse() {
+	mAnalysed = parses();
 	mLeaves.clear();
-	if (mTree) {
-		const TSNode root = ts_tree_root_node(mTree);
+	if (tree()) {
+		const TSNode root = ts_tree_root_node(tree());
 		collect(&root);
 	}
 	mCsd = false;
 	for (size_t i = 0; i < mLeaves.size() && !mCsd; ++i)
 		mCsd = mLeaves[i].kind == KTag && leaf_text((int)i) == "<CsoundSynthesizer>";
 
+	mLineTokens.assign(mLineStarts.size(), std::vector<Token>());
+	mLineValid.assign(mLineStarts.size(), false);
 	mLines.assign(mLineStarts.size(), LineInfo());
 	Section state = mCsd ? SecOther : SecOrc;
 	size_t k = 0;
 	for (int line = 0; line < line_count(); ++line) {
 		LineInfo &L = mLines[(size_t)line];
 		L.section = state;
-		const int next = line + 1 < line_count() ? mLineStarts[(size_t)line + 1] : (int)mText.size() + 1;
+		const int next = line + 1 < line_count() ? line_start(line + 1) : (int)mText.size() + 1;
 		bool then = false, doo = false;
 		for (; k < mLeaves.size() && mLeaves[k].start < next; ++k) {
 			const Leaf &f = mLeaves[k];
 			if (f.kind == KTag) {
 				const std::string t = leaf_text((int)k);
 				L.section = SecTag;
-				state = t == "<CsInstruments>" ? SecOrc : t == "<CsScore>" ? SecScore
+				state = t == "<CsInstruments>" ? SecOrc
+						: t == "<CsScore>"     ? SecScore
 						: t == "<CsOptions>"   ? SecOptions
 											   : SecOther;
 			}
@@ -234,13 +187,13 @@ void Syntax::analyse() {
 	}
 }
 
-std::string Syntax::leaf_text(int i) const {
+std::string CsndSyntax::leaf_text(int i) const {
 	const Leaf &f = mLeaves[(size_t)i];
 	return mText.substr((size_t)f.start, (size_t)(f.end - f.start));
 }
 
 /* First leaf ending after `offset`, or mLeaves.size(). */
-int Syntax::first_leaf_from(int offset) const {
+int CsndSyntax::first_leaf_from(int offset) const {
 	auto it = std::lower_bound(mLeaves.begin(), mLeaves.end(), offset,
 							   [](const Leaf &f, int off) { return f.start < off; });
 	int i = (int)(it - mLeaves.begin());
@@ -251,49 +204,48 @@ int Syntax::first_leaf_from(int offset) const {
 
 /* --- highlight ------------------------------------------------------------ */
 
-TokenType Syntax::role(int i, int line) const {
+int CsndSyntax::role(int i, int line) const {
 	const Leaf &f = mLeaves[(size_t)i];
 	const LineInfo &L = mLines[(size_t)line];
 	switch (f.kind) {
 	case KTag:
 	case KPreproc:
-	case KMacro: return Directive;
-	case KHeader: return Builtin;
-	case KKeyword: return Keyword;
-	case KComment: return Comment;
-	case KPfield: return Pfield;
-	case KNumber: return Number;
+	case KMacro: return RoleMeta;
+	case KHeader: return RoleBuiltin;
+	case KKeyword: return RoleKeyword;
+	case KComment: return RoleComment;
+	case KPfield: return RoleSpecial;
+	case KNumber: return RoleNumber;
 	case KString:
-	case KBrace: return String;
-	case KEscape: return Escape;
-	case KBracket: return Bracket;
-	case KOperator: return Operator;
+	case KBrace: return RoleString;
+	case KEscape: return RoleEscape;
+	case KBracket: return RoleBracket;
+	case KOperator: return RoleOperator;
 	case KVariable:
 	case KIdentifier:
 		if (L.section == SecScore)
-			return i == L.head ? Keyword : Default; /* i, f, e, t, ... */
+			return i == L.head ? RoleKeyword : RoleText; /* i, f, e, t, ... */
 		if (L.block && L.shape == Open && i > L.head) {
 			/* instr names, all of them; opcode name, then its type specs */
 			const bool instr = mText.compare((size_t)mLeaves[(size_t)L.head].start, 5, "instr") == 0;
 			if (instr || i == L.head + 1)
-				return Function;
+				return RoleFunction;
 		}
 		if (is_opcode(leaf_text(i)))
-			return Function;
-		return f.kind == KVariable ? Variable : Default;
-	default: return Default;
+			return RoleFunction;
+		return f.kind == KVariable ? RoleType : RoleText;
+	default: return RoleText;
 	}
 }
 
-const std::vector<Token> &Syntax::tokens(int line) {
+const std::vector<Token> &CsndSyntax::tokens(int line) {
 	static const std::vector<Token> kEmpty;
-	if (line < 0 || line >= line_count())
+	if (line < 0 || line >= (int)mLines.size())
 		return kEmpty;
 	if (mLineValid[(size_t)line])
 		return mLineTokens[(size_t)line];
 
-	const int ls = mLineStarts[(size_t)line];
-	const int le = line_end(line);
+	const int ls = line_start(line), le = line_end(line);
 	std::vector<Token> &out = mLineTokens[(size_t)line];
 	out.clear();
 	mLineValid[(size_t)line] = true;
@@ -301,20 +253,19 @@ const std::vector<Token> &Syntax::tokens(int line) {
 		return out;
 
 	/* Later leaves overwrite: an escape follows its string. */
-	std::vector<unsigned char> roles((size_t)(le - ls), (unsigned char)Default);
+	std::vector<unsigned char> roles((size_t)(le - ls), (unsigned char)RoleText);
 	for (int i = first_leaf_from(ls); i < (int)mLeaves.size() && mLeaves[(size_t)i].start < le; ++i) {
 		const Leaf &f = mLeaves[(size_t)i];
 		const int a = std::max(f.start, ls), b = std::min(f.end, le);
 		if (a < b)
 			std::fill(roles.begin() + (a - ls), roles.begin() + (b - ls), (unsigned char)role(i, line));
 	}
-	int i = 0;
 	const int n = le - ls;
-	while (i < n) {
+	for (int i = 0; i < n;) {
 		int j = i + 1;
 		while (j < n && roles[(size_t)j] == roles[(size_t)i])
 			++j;
-		out.push_back(Token{i, j - i, (TokenType)roles[(size_t)i]});
+		out.push_back(Token{i, j - i, roles[(size_t)i]});
 		i = j;
 	}
 	return out;
@@ -336,7 +287,8 @@ static char partner_of(char c) {
 
 static bool is_opener(char c) { return c == '(' || c == '[' || c == '{'; }
 
-BracketMatch Syntax::match_bracket(int caret) const {
+/* Bracket leaves are named tokens, which TsSyntax::match_bracket skips. */
+BracketMatch CsndSyntax::match_bracket(int caret) const {
 	BracketMatch r;
 	auto bracket_at = [&](int off) {
 		auto it = std::lower_bound(mLeaves.begin(), mLeaves.end(), off,
@@ -374,29 +326,13 @@ BracketMatch Syntax::match_bracket(int caret) const {
 
 /* --- indentation ---------------------------------------------------------- */
 
-int leading_ws(const std::string &line) {
-	int i = 0;
-	while (i < (int)line.size() && (line[(size_t)i] == ' ' || line[(size_t)i] == '\t'))
-		++i;
-	return i;
-}
-
-int Syntax::line_indent(int line) const {
-	const int a = mLineStarts[(size_t)line];
-	int i = a;
-	while (i < (int)mText.size() && (mText[(size_t)i] == ' ' || mText[(size_t)i] == '\t'))
-		++i;
-	return i - a;
-}
-
-int Syntax::indent_at(int caret, int tab) const {
+int CsndSyntax::indent_at(int caret, int tab) const {
 	caret = std::max(0, std::min(caret, (int)mText.size()));
 	const int line = line_of(caret);
-	const int ls = mLineStarts[(size_t)line];
+	const int ls = line_start(line);
 	const int own = std::min(line_indent(line), caret - ls);
-	/* Blank up to the caret: keep the indentation. */
 	if (own == caret - ls)
-		return own;
+		return own; /* blank up to the caret: keep the indentation */
 
 	struct Pending {
 		int row;
@@ -415,7 +351,7 @@ int Syntax::indent_at(int caret, int tab) const {
 			continue;
 		const int row = line_of(f.start);
 		if (!stack.empty() && stack.back().follow < 0 && stack.back().row == row)
-			stack.back().follow = f.start - mLineStarts[(size_t)row];
+			stack.back().follow = f.start - line_start(row);
 		if (f.kind != KBracket)
 			continue;
 		if (is_opener(mText[(size_t)f.start]))
@@ -434,7 +370,7 @@ int Syntax::indent_at(int caret, int tab) const {
 /* The Open line that `line` (a Close or Middle line) closes or continues.
  * endin/endop count instr/opcode lines only; endif, else, od, ... count
  * control lines and stop at an instr/opcode boundary. */
-int Syntax::opener_of(int line) const {
+int CsndSyntax::opener_of(int line) const {
 	const LineInfo &me = mLines[(size_t)line];
 	if (me.shape != Close && me.shape != Middle)
 		return -1;
@@ -456,8 +392,8 @@ int Syntax::opener_of(int line) const {
 	return -1;
 }
 
-int Syntax::line_reindent(int line, int tab) const {
-	if (line < 0 || line >= line_count())
+int CsndSyntax::reindent_leaving(int line, int) const {
+	if (line < 0 || line >= (int)mLines.size())
 		return -1;
 	const int o = opener_of(line);
 	if (o < 0)
@@ -466,14 +402,20 @@ int Syntax::line_reindent(int line, int tab) const {
 	return want != line_indent(line) ? want : -1;
 }
 
-int Syntax::reindent_at(int caret, int tab) const {
+static bool is_word(uint32_t c) {
+	return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_';
+}
+
+bool CsndSyntax::reindent_trigger(uint32_t c) const { return c == ')' || c == ']' || c == '}' || is_word(c); }
+
+int CsndSyntax::reindent_at(int caret, int tab) const {
 	if (caret <= 0 || caret > (int)mText.size())
 		return -1;
 	const char c = mText[(size_t)caret - 1];
 	const int line = line_of(caret - 1);
 	const int cur = line_indent(line);
 	if (c == ')' || c == ']' || c == '}') {
-		if (mLineStarts[(size_t)line] + cur != caret - 1)
+		if (line_start(line) + cur != caret - 1)
 			return -1; /* the closer is not the first thing on the line */
 		const BracketMatch m = match_bracket(caret);
 		if (!m.valid())
@@ -486,12 +428,12 @@ int Syntax::reindent_at(int caret, int tab) const {
 		return -1;
 	if (!one_of(leaf_text(head), {"endin", "endop", "endif", "else", "elseif", "enduntil", "endwhile"}))
 		return -1;
-	return line_reindent(line, tab);
+	return reindent_leaving(line, tab);
 }
 
 /* --- evaluation span ------------------------------------------------------ */
 
-EvalSpan Syntax::eval_span(int caret, int sel_start, int sel_end, EvalMode mode) const {
+EvalSpan CsndSyntax::eval_span(int caret, int sel_start, int sel_end, EvalMode mode) const {
 	EvalSpan s;
 	const int len = (int)mText.size();
 	if (sel_start >= 0 && sel_end > sel_start) {
@@ -499,16 +441,16 @@ EvalSpan Syntax::eval_span(int caret, int sel_start, int sel_end, EvalMode mode)
 		s.end = std::min(sel_end, len);
 		const std::string body = mText.substr((size_t)s.start, (size_t)(s.end - s.start));
 		if (body.find("<CsoundSynthesizer>") != std::string::npos)
-			s.kind = EvalKind::Csd;
+			s.kind = EvalCsd;
 		else if (mLines[(size_t)line_of(s.start)].section == SecScore)
-			s.kind = EvalKind::Score;
+			s.kind = EvalScore;
 		return s;
 	}
 	if (mode == EvalModeDocument) {
 		if (len > 0) {
 			s.start = 0;
 			s.end = len;
-			s.kind = mCsd ? EvalKind::Csd : EvalKind::Orc;
+			s.kind = mCsd ? EvalCsd : EvalOrc;
 		}
 		return s;
 	}
@@ -520,7 +462,7 @@ EvalSpan Syntax::eval_span(int caret, int sel_start, int sel_end, EvalMode mode)
 		return s; /* tags, options, license, ... */
 
 	int first = line, last = line;
-	if (sec == SecOrc) {
+	if (sec == SecOrc && mode == EvalModeBlock) {
 		/* The instr/opcode block around the caret: no endin/endop between it and the caret line. */
 		int o = -1;
 		for (int l = line; l >= 0; --l) {
@@ -544,17 +486,17 @@ EvalSpan Syntax::eval_span(int caret, int sel_start, int sel_end, EvalMode mode)
 					break;
 			}
 			last = std::max(line, std::min(last, line_count() - 1));
-			while (last > line && line_indent(last) == line_end(last) - mLineStarts[(size_t)last])
+			while (last > line && line_indent(last) == line_end(last) - line_start(last))
 				--last; /* trailing blank lines */
 		}
 	}
-	const int a = mLineStarts[(size_t)first], b = line_end(last);
+	const int a = line_start(first), b = line_end(last);
 	if (mText.find_first_not_of(" \t\r\n", (size_t)a) >= (size_t)b)
 		return s; /* blank */
 	s.start = a;
 	s.end = b;
-	s.kind = sec == SecScore ? EvalKind::Score : EvalKind::Orc;
+	s.kind = sec == SecScore ? EvalScore : EvalOrc;
 	return s;
 }
 
-} // namespace csc
+} // namespace csndc

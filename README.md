@@ -138,15 +138,16 @@ An editor box for Csound code. Its outlet goes to a `csound~` inlet.
 
 | Key | Action |
 |-|-|
-| Cmd-Return | send the document, or the selection |
-| Shift-Return | send the block under the caret |
+| Cmd-Shift-Return | send the document, or the selection |
+| Cmd-Return | send the block under the caret, or the selection |
+| Shift-Return | send the line under the caret, or the selection |
 | Return | new line; `endin`, `endif`, `else`, `fi`, `od` line up with their block |
 | Tab / Shift-Tab | complete a word, keyword or opcode / outdent |
 | Cmd-Z / Cmd-Shift-Z | undo / redo |
 | right-click | save, or open a `.csd`, `.orc`, `.sco`, `.udo` or `.inc` file |
 
 Ctrl replaces Cmd on Windows. The messages `eval` and `evalblock` do the same as
-Cmd-Return and Shift-Return.
+Cmd-Shift-Return and Cmd-Return.
 
 What it sends:
 
@@ -162,7 +163,9 @@ dracula, nord, gruvbox, monokai, solarized), `@fontsize`, `@tabwidth`,
 `@linenumbers`, `@titlebar`, `@wrap`, `@matchbrackets`, `@blink`,
 `@blinkduration`, `@completion`, `@autoclose`, `@readonly`, `@scrollspeed`, and
 one color per role (`@keywordcolor`, `@functioncolor`, `@variablecolor`,
-`@pfieldcolor`, ...). The text is saved in the patcher.
+`@pfieldcolor`, ...). The text is saved in the patcher. `@file` is absolute or a
+name in the Max search path; when found at load it is read in place of the saved
+text.
 
 Highlighting uses a tree-sitter grammar for Csound. Completion offers the
 document's words, Csound keywords and the 1494 opcodes of Csound 7.0.0.
@@ -192,8 +195,8 @@ plugins that need macOS 26. The build copies the framework into
 - `csound_tilde_tests`: sequence files (binary, JSON, XML).
 - `csound7_tests`: the Csound 7 calls csound~ makes, against the vendored
   framework; every help and example CSD must compile.
-- `csnd_code_tests`: editor, layout, completion, highlighting, indentation and
-  eval spans.
+- `csnd_code_tests`: highlighting, indentation and eval spans. The editor itself
+  is tested in mx-code.
 
 `patchers/tests/` covers what needs Max. Each `test_<suite>.maxpat` runs on
 load and writes `PASS`/`FAIL` lines to the Max window and to

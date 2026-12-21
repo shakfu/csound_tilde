@@ -147,6 +147,19 @@ CMakeLists.orig.cmake and WINNOTES.md.
 Unreleased
 ==========
 
+* csnd_code is rebuilt on mx-code (https://github.com/shakfu/mx-code), a
+submodule at source/thirdparty/mx-code, which supplies the editor and the
+Max box; csnd_code keeps the Csound syntax rules. Its sources are a copy of
+csnd_code in mx-code-adapters. The grammar moved to
+source/thirdparty/tree-sitter-csound.
+
+* csnd_code keys follow the mx-code editors: Cmd-Shift-Return sends the
+document (was Cmd-Return), Cmd-Return the block (was Shift-Return), and
+Shift-Return the line.
+
+* csnd_code finds @file in the Max search path, and a file found at load
+wins over the text saved in the patcher.
+
 * Command-line flags were found by substring, so file names matched them:
 `synth-osc.csd` contained `-o` and rendered to a file, and `drum-mix.csd`
 contained `-d` and lost the default `-g`. Matching the sample rate to Max

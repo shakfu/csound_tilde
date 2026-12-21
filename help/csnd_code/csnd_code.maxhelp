@@ -52,7 +52,7 @@
                                     "numinlets": 1,
                                     "numoutlets": 0,
                                     "patching_rect": [ 20.0, 45.0, 504.0, 47.0 ],
-                                    "text": "Turn on audio, click into the editor and press Cmd-Return. csnd_code sends\n'orc <code>', 'score <code>' or 'csd <code>' to csound~. A csound~ with no csd, orc\nor sco argument starts an empty Csound 7 engine for them. Errors go to the Max window."
+                                    "text": "Turn on audio, click into the editor and press Cmd-Shift-Return. csnd_code sends\n'orc <code>', 'score <code>' or 'csd <code>' to csound~. A csound~ with no csd, orc\nor sco argument starts an empty Csound 7 engine for them. Errors go to the Max window."
                                 }
                             },
                             {
@@ -92,7 +92,7 @@
                                 "box": {
                                     "csnd_code_caret": 0,
                                     "csnd_code_scroll": 0.0,
-                                    "csnd_code_text": "<CsoundSynthesizer>\n<CsInstruments>\n; Shift-Return in an instr sends the block as `orc`.\n; Cmd-Return sends the whole document as `csd`.\n\ninstr 1\n  kenv madsr 0.01, 0.1, 0.6, 0.3\n  aosc vco2 p5 * kenv, p4\n  aflt moogladder aosc, 400 + 3000 * kenv, 0.4\n  outs aflt, aflt\nendin\n\ninstr 2\n  ; an arpeggio, scheduled from the orchestra\n  inotes[] fillarray 60, 63, 67, 70, 72\n  icnt = 0\n  while icnt < lenarray(inotes) do\n    schedule 1, icnt * 0.15, 0.3, mtof:i(inotes[icnt]), 0.2\n    icnt += 1\n  od\nendin\n</CsInstruments>\n<CsScore>\n; Shift-Return on a score line sends it as `score`.\ni1 0 1 220 0.3\ni2 1 1\n</CsScore>\n</CsoundSynthesizer>\n",
+                                    "csnd_code_text": "<CsoundSynthesizer>\n<CsInstruments>\n; Cmd-Return in an instr sends the block as `orc`.\n; Cmd-Shift-Return sends the whole document as `csd`.\n\ninstr 1\n  kenv madsr 0.01, 0.1, 0.6, 0.3\n  aosc vco2 p5 * kenv, p4\n  aflt moogladder aosc, 400 + 3000 * kenv, 0.4\n  outs aflt, aflt\nendin\n\ninstr 2\n  ; an arpeggio, scheduled from the orchestra\n  inotes[] fillarray 60, 63, 67, 70, 72\n  icnt = 0\n  while icnt < lenarray(inotes) do\n    schedule 1, icnt * 0.15, 0.3, mtof:i(inotes[icnt]), 0.2\n    icnt += 1\n  od\nendin\n</CsInstruments>\n<CsScore>\n; Shift-Return on a score line sends it as `score`.\ni1 0 1 220 0.3\ni2 1 1\n</CsScore>\n</CsoundSynthesizer>\n",
                                     "file": "",
                                     "id": "ed",
                                     "maxclass": "csnd_code",
@@ -121,7 +121,7 @@
                                     "numinlets": 1,
                                     "numoutlets": 0,
                                     "patching_rect": [ 560.0, 172.0, 380.0, 181.0 ],
-                                    "text": "Cmd-Return: send the document, or the selection. A document with\n<CsoundSynthesizer> goes out as 'csd', anything else as 'orc'.\n\nShift-Return: send the instr or opcode block under the caret as 'orc',\na score line as 'score', else the line as 'orc'.\n\nReturn: new line. endin, endif, else, fi and od line up with their block.\n\nTab: complete a word, keyword or opcode. Shift-Tab: outdent.\n\nCmd-Z / Cmd-Shift-Z: undo / redo. Ctrl for Cmd on Windows.\n\nRight-click: save, or open a .csd, .orc, .sco or .udo file."
+                                    "text": "Cmd-Shift-Return: send the document. A document with\n<CsoundSynthesizer> goes out as 'csd', anything else as 'orc'.\n\nCmd-Return: send the instr or opcode block under the caret as 'orc',\na score line as 'score', else the line as 'orc'.\n\nShift-Return: send the line under the caret, as 'score' in <CsScore>,\nelse as 'orc'.\n\nWith a selection, each sends only the selection.\n\nReturn: new line. endin, endif, else, fi and od line up with their block.\n\nTab: complete a word, keyword or opcode. Shift-Tab: outdent.\n\nCmd-Z / Cmd-Shift-Z: undo / redo. Ctrl for Cmd on Windows.\n\nRight-click: save, or open a .csd, .orc, .sco or .udo file."
                                 }
                             },
                             {

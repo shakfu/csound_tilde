@@ -13,7 +13,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 LIB = ROOT / "vendor/CsoundLib64.framework/CsoundLib64"
-OUT = ROOT / "source/projects/csnd_code/core/csound_opcodes.inc"
+OUT = ROOT / "source/projects/csnd_code/vocab/csound_opcodes.inc"
 NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 
 

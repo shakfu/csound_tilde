@@ -9887,7 +9887,7 @@
                                     "outlettype": [ "" ],
                                     "patching_rect": [ 20, 120, 520, 300 ],
                                     "file": "",
-                                    "csnd_code_text": "; Shift-Return: the instr under the caret, else the line, as `orc`.\n; Cmd-Return: everything.\ngiRoot = 220\n\ninstr 1\n  kenv linseg 0, 0.01, p5, p3 - 0.11, p5, 0.1, 0\n  asig vco2 kenv, giRoot * p4\n  outs asig, asig\nendin\n\nschedule 1, 0, 1, 1, 0.2\nschedule 1, 0.25, 1, 1.5, 0.2\n",
+                                    "csnd_code_text": "; Cmd-Return: the instr under the caret, else the line, as `orc`.\n; Shift-Return: the line. Cmd-Shift-Return: everything.\ngiRoot = 220\n\ninstr 1\n  kenv linseg 0, 0.01, p5, p3 - 0.11, p5, 0.1, 0\n  asig vco2 kenv, giRoot * p4\n  outs asig, asig\nendin\n\nschedule 1, 0, 1, 1, 0.2\nschedule 1, 0.25, 1, 1.5, 0.2\n",
                                     "csnd_code_caret": 0,
                                     "csnd_code_scroll": 0.0
                                 }
@@ -9899,7 +9899,7 @@
                                     "numinlets": 1,
                                     "numoutlets": 0,
                                     "patching_rect": [ 20, 425, 520, 20 ],
-                                    "text": "csnd_code: Shift-Return sends a block or line, Cmd-Return everything."
+                                    "text": "csnd_code: Cmd-Return sends a block, Shift-Return a line, Cmd-Shift-Return everything."
                                 }
                             },
                             {
