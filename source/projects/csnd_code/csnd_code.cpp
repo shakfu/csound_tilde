@@ -72,5 +72,8 @@ void ext_main(void *r) {
 	s.color_attrs[RoleType] = "variablecolor";
 	s.color_attrs[RoleMeta] = "directivecolor";
 	s.color_attrs[RoleSpecial] = "pfieldcolor";
+	s.color_labels[RoleType] = "Variable Color";
+	s.color_labels[RoleMeta] = "Directive Color";
+	s.color_labels[RoleSpecial] = "P-Field Color";
 	register_class(s);
 }
